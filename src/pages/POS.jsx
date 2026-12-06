@@ -1,0 +1,148 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard } from 'lucide-react'
+import { useCatalog } from '../store/useCatalog'
+import { useCart } from '../store/useCart'
+import { useSession, ROLE_LABELS } from '../store/useSession'
+import { useSync } from '../store/useSync'
+import { useNav } from '../store/useNav'
+import { useTotals } from '../lib/useTotals'
+import { logoutEmployee } from '../lib/auth'
+import { beep } from '../lib/beep'
+import { money } from '../lib/format'
+import { toast } from '../store/useToast'
+import SyncBadge from '../components/SyncBadge'
+import Cart from '../components/Cart'
+import BarcodeScanner from '../components/BarcodeScanner'
+import PaymentModal from '../components/PaymentModal'
+import PrinterSettings from '../components/PrinterSettings'
+
+export default function POS() {
+  const { branch, employee, logout } = useSession()
+  const { products, categories, inventory, recipes, settings, loaded, loading, fromCache, error, load } = useCatalog()
+  const add = useCart((s) => s.add)
+  const itemCount = useCart((s) => s.items.reduce((n, i) => n + i.quantity, 0))
+  const lastSync = useSync((s) => s.lastSync)
+  const totals = useTotals()
+  const go = useNav((s) => s.go)
+  const canAdmin = employee.role !== 'cashier' && !!employee.token
+
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState('all')
+  const [scanner, setScanner] = useState(false)
+  const [paying, setPaying] = useState(false)
+  const [printerOpen, setPrinterOpen] = useState(false)
+  const [cartOpen, setCartOpen] = useState(false)
+  const searchRef = useRef(null)
+
+  useEffect(() => { load(branch.id) }, [branch.id])
+  useEffect(() => { if (lastSync) load(branch.id) }, [lastSync]) // بعد رفع فواتير: حدّث المخزون من السيرفر
+
+  const sellable = useMemo(() => products.filter((p) => p.is_sellable), [products])
+  const byBarcode = useMemo(() => new Map(sellable.filter((p) => p.barcode).map((p) => [p.barcode, p])), [sellable])
+
+  const visible = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    return sellable.filter((p) => (cat === 'all' || p.category_id === cat) && (!s || p.name.toLowerCase().includes(s) || (p.barcode || '').includes(s)))
+  }, [sellable, q, cat])
+
+  // الكمية المتاحة: للمركّب = أقل ما تسمح به المكوّنات
+  const stockOf = (p) => {
+    if (p.is_composite) {
+      const rs = recipes.filter((r) => r.product_id === p.id)
+      if (!rs.length) return null
+      return Math.floor(Math.min(...rs.map((r) => (inventory[r.ingredient_id]?.quantity ?? 0) / r.quantity)))
+    }
+    if (!p.track_stock) return null
+    return inventory[p.id]?.quantity ?? 0
+  }
+
+  const addProduct = (p) => { add(p); beep() }
+
+  const onScan = (code) => {
+    const p = byBarcode.get(code.trim())
+    if (p) { addProduct(p); toast(`أُضيف: ${p.name}`, 'success') }
+    else { beep(300, 200); toast(`باركود غير معروف: ${code}`, 'error') }
+  }
+
+  const onSearchKey = (e) => {
+    if (e.key !== 'Enter') return
+    const p = byBarcode.get(q.trim())
+    if (p) { addProduct(p); setQ('') } // قارئ باركود USB/بلوتوث يعمل كلوحة مفاتيح
+    else if (visible.length === 1) { addProduct(visible[0]); setQ('') }
+  }
+
+  const doLogout = async () => { await logoutEmployee(employee.id); logout() }
+
+  return (
+    <div className="flex h-full flex-col md:flex-row">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-2 border-b border-line bg-white px-3 py-2" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-bold leading-tight">{branch.name}</p>
+            <p className="truncate text-xs text-ink-soft">{employee.full_name} · {ROLE_LABELS[employee.role]}</p>
+          </div>
+          <SyncBadge />
+          <button onClick={() => load(branch.id)} aria-label="تحديث البيانات" className="rounded-lg p-2 active:bg-paper"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
+          {canAdmin && <button onClick={() => go('admin')} aria-label="لوحة الإدارة" className="rounded-lg p-2 text-brand active:bg-paper"><LayoutDashboard size={20} /></button>}
+          <button onClick={() => setPrinterOpen(true)} aria-label="الطابعة" className="rounded-lg p-2 active:bg-paper"><Printer size={20} /></button>
+          <button onClick={doLogout} aria-label="خروج" className="rounded-lg p-2 text-danger active:bg-paper"><LogOut size={20} /></button>
+        </header>
+
+        {fromCache && <p className="bg-amber-pos/20 px-3 py-1 text-center text-xs font-bold text-[#8A5A00]">تعمل على بيانات محفوظة — ستتحدّث عند عودة الاتصال</p>}
+
+        <div className="flex gap-2 p-3">
+          <div className="relative flex-1">
+            <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-ink-mute" />
+            <input ref={searchRef} className="field ps-10 pe-10" placeholder="بحث بالاسم أو الباركود" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} />
+            {q && <button onClick={() => { setQ(''); searchRef.current?.focus() }} aria-label="مسح" className="absolute end-3 top-1/2 -translate-y-1/2 text-ink-mute"><X size={18} /></button>}
+          </div>
+          <button onClick={() => setScanner(true)} className="btn-primary px-4" aria-label="مسح باركود"><ScanBarcode size={22} /></button>
+        </div>
+
+        <div className="flex gap-2 overflow-x-auto px-3 pb-2">
+          {[{ id: 'all', name: 'الكل', color: '#14231F' }, ...categories].map((c) => (
+            <button key={c.id} onClick={() => setCat(c.id)}
+              className={`shrink-0 rounded-full border px-4 py-2 text-sm font-bold ${cat === c.id ? 'border-transparent text-white' : 'border-line bg-white text-ink-soft'}`}
+              style={cat === c.id ? { background: c.color } : undefined}>{c.name}</button>
+          ))}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-24 md:pb-3">
+          {!loaded && loading && <p className="py-16 text-center text-ink-soft">جارٍ تحميل المنتجات…</p>}
+          {error && <p className="m-4 rounded-xl bg-danger/10 p-4 text-center font-medium text-danger">{error}</p>}
+          {loaded && visible.length === 0 && <p className="py-16 text-center text-ink-soft">لا توجد منتجات مطابقة</p>}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {visible.map((p) => {
+              const stock = stockOf(p)
+              const low = stock !== null && stock <= (inventory[p.id]?.low ?? 0)
+              const color = categories.find((c) => c.id === p.category_id)?.color || '#8A9893'
+              return (
+                <button key={p.id} onClick={() => addProduct(p)} className="relative flex min-h-[104px] flex-col justify-between overflow-hidden rounded-2xl border border-line bg-white p-3 text-start active:scale-[.97] active:bg-brand-soft">
+                  <span className="absolute inset-y-0 start-0 w-1.5" style={{ background: color }} />
+                  <span className="line-clamp-2 ps-1.5 font-bold leading-snug">{p.name}</span>
+                  <span className="flex items-end justify-between ps-1.5">
+                    <span className="font-bold text-brand">{money(p.price, settings.currency)}</span>
+                    {stock !== null && <span className={`rounded-md px-1.5 py-0.5 text-xs font-bold ${stock <= 0 ? 'bg-danger/10 text-danger' : low ? 'bg-amber-pos/25 text-[#8A5A00]' : 'bg-paper text-ink-soft'}`}>{stock}</span>}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <button onClick={() => setCartOpen(true)} className="sheet-pad fixed inset-x-3 bottom-3 z-30 flex items-center justify-between rounded-2xl bg-brand px-5 py-4 font-bold text-white shadow-lg md:hidden">
+          <span className="flex items-center gap-2"><ShoppingCart size={22} /> السلة ({itemCount})</span>
+          <span>{money(totals.total, settings.currency)}</span>
+        </button>
+      </section>
+
+      <aside className={`${cartOpen ? 'flex' : 'hidden'} fixed inset-0 z-40 flex-col md:static md:z-auto md:flex md:w-[400px] md:shrink-0 md:border-s md:border-line`}>
+        <Cart onCheckout={() => setPaying(true)} onCollapse={() => setCartOpen(false)} />
+      </aside>
+
+      {scanner && <BarcodeScanner onScan={onScan} onClose={() => setScanner(false)} />}
+      {paying && <PaymentModal onClose={() => { setPaying(false); setCartOpen(false) }} />}
+      {printerOpen && <PrinterSettings onClose={() => setPrinterOpen(false)} />}
+    </div>
+  )
+}
