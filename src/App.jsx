@@ -1,0 +1,47 @@
+import { useEffect, useState } from 'react'
+import { supabase } from './lib/supabase'
+import { useSession } from './store/useSession'
+import { startSyncEngine } from './store/useSync'
+import DeviceSetup from './pages/DeviceSetup'
+import BranchLogin from './pages/BranchLogin'
+import POS from './pages/POS'
+import AdminApp from './pages/admin/AdminApp'
+import { useNav } from './store/useNav'
+import Toaster from './components/Toaster'
+
+/**
+ * تدفق الشاشات:  تفعيل الجهاز (مرة واحدة) → اختيار الفرع → PIN الموظف → الكاشير
+ * في المرحلة 2 سنستبدل هذا بـ react-router مع لوحة الإدارة.
+ */
+export default function App() {
+  const [ready, setReady] = useState(false)
+  // علم محلي: يبقي الجهاز "مفعّلًا" حتى لو انتهت صلاحية الـ JWT أثناء انقطاع الإنترنت
+  const [activated, setActivated] = useState(() => localStorage.getItem('pos-device') === '1')
+  const { branch, employee } = useSession()
+  const view = useNav((s) => s.view)
+
+  useEffect(() => {
+    const apply = (session, event) => {
+      if (session) { localStorage.setItem('pos-device', '1'); setActivated(true) }
+      else if (event === 'SIGNED_OUT') { localStorage.removeItem('pos-device'); setActivated(false) }
+    }
+    supabase.auth.getSession().then(({ data }) => { apply(data.session); setReady(true) })
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => apply(session, event))
+    startSyncEngine()
+    return () => sub.subscription.unsubscribe()
+  }, [])
+
+  let screen
+  if (!ready) screen = <div className="flex h-full items-center justify-center text-ink-soft">…</div>
+  else if (!activated) screen = <DeviceSetup />
+  else if (!branch || !employee) screen = <BranchLogin />
+  else if (view === 'admin' && employee.role !== 'cashier') screen = <AdminApp />
+  else screen = <POS />
+
+  return (
+    <>
+      <div className="h-full">{screen}</div>
+      <Toaster />
+    </>
+  )
+}
