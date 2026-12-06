@@ -1,0 +1,7 @@
+{
+  "appId": "com.mypos.app",
+  "appName": "نقطة البيع",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false }
+}
