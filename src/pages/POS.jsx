@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard } from 'lucide-react'
+import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard, Landmark } from 'lucide-react'
 import { useCatalog } from '../store/useCatalog'
 import { useCart } from '../store/useCart'
 import { useSession, ROLE_LABELS } from '../store/useSession'
@@ -15,6 +15,8 @@ import Cart from '../components/Cart'
 import BarcodeScanner from '../components/BarcodeScanner'
 import PaymentModal from '../components/PaymentModal'
 import PrinterSettings from '../components/PrinterSettings'
+import ShiftPanel from '../components/ShiftPanel'
+import Modal from '../components/Modal'
 
 export default function POS() {
   const { branch, employee, logout } = useSession()
@@ -31,6 +33,7 @@ export default function POS() {
   const [scanner, setScanner] = useState(false)
   const [paying, setPaying] = useState(false)
   const [printerOpen, setPrinterOpen] = useState(false)
+  const [shiftOpen, setShiftOpen] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
   const searchRef = useRef(null)
 
@@ -84,6 +87,7 @@ export default function POS() {
           <SyncBadge />
           <button onClick={() => load(branch.id)} aria-label="تحديث البيانات" className="rounded-lg p-2 active:bg-paper"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
           {canAdmin && <button onClick={() => go('admin')} aria-label="لوحة الإدارة" className="rounded-lg p-2 text-brand active:bg-paper"><LayoutDashboard size={20} /></button>}
+          <button onClick={() => setShiftOpen(true)} aria-label="الصندوق" className="rounded-lg p-2 active:bg-paper"><Landmark size={20} /></button>
           <button onClick={() => setPrinterOpen(true)} aria-label="الطابعة" className="rounded-lg p-2 active:bg-paper"><Printer size={20} /></button>
           <button onClick={doLogout} aria-label="خروج" className="rounded-lg p-2 text-danger active:bg-paper"><LogOut size={20} /></button>
         </header>
@@ -142,6 +146,7 @@ export default function POS() {
 
       {scanner && <BarcodeScanner onScan={onScan} onClose={() => setScanner(false)} />}
       {paying && <PaymentModal onClose={() => { setPaying(false); setCartOpen(false) }} />}
+      {shiftOpen && <Modal wide title="الصندوق اليومي" onClose={() => setShiftOpen(false)}><ShiftPanel branchId={branch.id} /></Modal>}
       {printerOpen && <PrinterSettings onClose={() => setPrinterOpen(false)} />}
     </div>
   )
