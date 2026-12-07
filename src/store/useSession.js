@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { useCart } from './useCart'
 
 export const useSession = create(
   persist(
@@ -9,7 +10,7 @@ export const useSession = create(
       setBranch: (branch) => set({ branch, employee: null }),
       setEmployee: (employee) => set({ employee }),
       logout: () => set({ employee: null }),
-      changeBranch: () => set({ branch: null, employee: null }),
+      changeBranch: () => { useCart.getState().resetAll(); set({ branch: null, employee: null }) },
     }),
     { name: 'pos-session' }
   )
