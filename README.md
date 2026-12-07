@@ -23,6 +23,13 @@ React + Vite + Tailwind + Supabase، PWA يعمل بدون إنترنت.
 - صفحة الخصوصية: `https://دومينك/privacy` (ضعه في Play Console ← App content ← Privacy policy و Data deletion).
 - `vercel.json` يعيد توجيه المسارات إلى `index.html` ليعمل `/privacy` مباشرة.
 
+## المرحلة 5 (مطاعم ومقاهي وصور)
+- شغّل `supabase/phase5/1…6` بالترتيب. الجزء 1 ينشئ حاوية الصور `product-images` (عامة القراءة، والكتابة لمجلد `user_id` فقط).
+- الصور تُصغَّر في المتصفح إلى 400×400 (WebP) قبل الرفع.
+- شاشة المطبخ: `https://دومينك/kitchen` (تتطلب تفعيل الجهاز بحساب المتجر فقط). فعّل Realtime في Supabase إن لزم: Database ← Replication.
+- وضع الزبون يقفله الكاشير ولا يخرج منه إلا برمز PIN لموظف.
+- الصندوق: لا بيع قبل فتح الوردية، ويُلزم عدّ النقد عند الإغلاق.
+
 ## ملاحظات مهمة
 - الكاميرا و Web Bluetooth تتطلبان **HTTPS** (أو localhost). للتجربة على الهاتف انشر على Netlify/Vercel/Cloudflare Pages.
 - Web Bluetooth يدعم طابعات **BLE** فقط وعلى Chrome (أندرويد/ويندوز/ماك). لا يعمل على iOS، ولا مع طابعات Bluetooth Classic (SPP). في مرحلة APK نضيف مكوّنًا أصليًا يدعم النوعين.

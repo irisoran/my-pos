@@ -40,7 +40,7 @@ export default defineConfig({
             // صور المنتجات من Supabase Storage
             urlPattern: ({ url }) => url.pathname.includes('/storage/v1/object/public/'),
             handler: 'CacheFirst',
-            options: { cacheName: 'product-images', expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 } },
+            options: { cacheName: 'product-images', cacheableResponse: { statuses: [0, 200] }, expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 } },
           },
         ],
       },
