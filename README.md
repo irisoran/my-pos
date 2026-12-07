@@ -15,6 +15,14 @@ React + Vite + Tailwind + Supabase، PWA يعمل بدون إنترنت.
 - الصلاحيات تُفرض في قاعدة البيانات (RLS + دوال)، والواجهة فقط تُخفي ما لا يحق للدور.
 - التحويل إلى APK: انظر `APK.md`.
 
+## المرحلة 3 و4 (SaaS + الميزات الجزائرية)
+- شغّل `supabase/phase3/01…27` ثم `supabase/phase4/1…7` بالترتيب (الجزء 1 من phase4 وحده أولًا).
+- **قبل الجزء 7 (حدود الباقة)** رقِّ حسابك الحالي إلى برو: `update settings set plan='pro', plan_expires_at=null where user_id='<id>';`
+- ضع `VITE_SUPPORT_EMAIL` و `VITE_SUPPORT_WHATSAPP` في Vercel (Environment Variables) ثم أعد النشر.
+- Supabase ← Authentication ← Providers ← Email: يُنصح بإيقاف «Confirm email» للتسجيل الفوري، وإيقاف أي تسجيل عام غير مرغوب.
+- صفحة الخصوصية: `https://دومينك/privacy` (ضعه في Play Console ← App content ← Privacy policy و Data deletion).
+- `vercel.json` يعيد توجيه المسارات إلى `index.html` ليعمل `/privacy` مباشرة.
+
 ## ملاحظات مهمة
 - الكاميرا و Web Bluetooth تتطلبان **HTTPS** (أو localhost). للتجربة على الهاتف انشر على Netlify/Vercel/Cloudflare Pages.
 - Web Bluetooth يدعم طابعات **BLE** فقط وعلى Chrome (أندرويد/ويندوز/ماك). لا يعمل على iOS، ولا مع طابعات Bluetooth Classic (SPP). في مرحلة APK نضيف مكوّنًا أصليًا يدعم النوعين.
