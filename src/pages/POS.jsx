@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard, Landmark } from 'lucide-react'
+import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard, Landmark, UtensilsCrossed, ChefHat } from 'lucide-react'
 import { useCatalog } from '../store/useCatalog'
 import { useCart } from '../store/useCart'
 import { useSession, ROLE_LABELS } from '../store/useSession'
 import { useSync } from '../store/useSync'
 import { useNav } from '../store/useNav'
+import { useKiosk } from '../store/useKiosk'
+import { supabase } from '../lib/supabase'
 import { useTotals } from '../lib/useTotals'
 import { logoutEmployee } from '../lib/auth'
 import { beep } from '../lib/beep'
@@ -17,6 +19,8 @@ import PaymentModal from '../components/PaymentModal'
 import PrinterSettings from '../components/PrinterSettings'
 import ShiftPanel from '../components/ShiftPanel'
 import Modal from '../components/Modal'
+import ShiftGate from '../components/ShiftGate'
+import { useShift } from '../store/useShift'
 
 export default function POS() {
   const { branch, employee, logout } = useSession()
@@ -26,8 +30,11 @@ export default function POS() {
   const lastSync = useSync((s) => s.lastSync)
   const totals = useTotals()
   const go = useNav((s) => s.go)
+  const enterKiosk = useKiosk((s) => s.enter)
   const canAdmin = employee.role !== 'cashier' && !!employee.token
 
+  const shiftStatus = useShift((s) => s.status)
+  const loadShift = useShift((s) => s.load)
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('all')
   const [scanner, setScanner] = useState(false)
@@ -38,7 +45,18 @@ export default function POS() {
   const searchRef = useRef(null)
 
   useEffect(() => { load(branch.id) }, [branch.id])
+  useEffect(() => { loadShift(branch.id) }, [branch.id, lastSync])
   useEffect(() => { if (lastSync) load(branch.id) }, [lastSync]) // بعد رفع فواتير: حدّث المخزون من السيرفر
+
+  // تنبيه الكاشير عندما يصبح طلب المطبخ جاهزًا
+  useEffect(() => {
+    const ch = supabase.channel(`pos-kitchen-${branch.id}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'kitchen_orders', filter: `branch_id=eq.${branch.id}` }, (p) => {
+        if (p.new?.status === 'ready' && p.old?.status !== 'ready') { toast(`جاهز: ${p.new.ticket_name}`, 'success'); beep(988, 160) }
+      })
+      .subscribe()
+    return () => { supabase.removeChannel(ch) }
+  }, [branch.id])
 
   const sellable = useMemo(() => products.filter((p) => p.is_sellable), [products])
   const byBarcode = useMemo(() => new Map(sellable.filter((p) => p.barcode).map((p) => [p.barcode, p])), [sellable])
@@ -87,6 +105,8 @@ export default function POS() {
           <SyncBadge />
           <button onClick={() => load(branch.id)} aria-label="تحديث البيانات" className="rounded-lg p-2 active:bg-paper"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
           {canAdmin && <button onClick={() => go('admin')} aria-label="لوحة الإدارة" className="rounded-lg p-2 text-brand active:bg-paper"><LayoutDashboard size={20} /></button>}
+          <button onClick={enterKiosk} aria-label="وضع الزبون" title="وضع الزبون (منيو ذاتي)" className="rounded-lg p-2 active:bg-paper"><UtensilsCrossed size={20} /></button>
+          <a href="/kitchen" target="_blank" rel="noreferrer" aria-label="شاشة المطبخ" className="rounded-lg p-2 active:bg-paper"><ChefHat size={20} /></a>
           <button onClick={() => setShiftOpen(true)} aria-label="الصندوق" className="rounded-lg p-2 active:bg-paper"><Landmark size={20} /></button>
           <button onClick={() => setPrinterOpen(true)} aria-label="الطابعة" className="rounded-lg p-2 active:bg-paper"><Printer size={20} /></button>
           <button onClick={doLogout} aria-label="خروج" className="rounded-lg p-2 text-danger active:bg-paper"><LogOut size={20} /></button>
@@ -121,8 +141,9 @@ export default function POS() {
               const low = stock !== null && stock <= (inventory[p.id]?.low ?? 0)
               const color = categories.find((c) => c.id === p.category_id)?.color || '#8A9893'
               return (
-                <button key={p.id} onClick={() => addProduct(p)} className="relative flex min-h-[104px] flex-col justify-between overflow-hidden rounded-2xl border border-line bg-white p-3 text-start active:scale-[.97] active:bg-brand-soft">
-                  <span className="absolute inset-y-0 start-0 w-1.5" style={{ background: color }} />
+                <button key={p.id} onClick={() => addProduct(p)} className="relative flex min-h-[104px] flex-col justify-between gap-1 overflow-hidden rounded-2xl border border-line bg-white p-3 text-start active:scale-[.97] active:bg-brand-soft">
+                  <span className="absolute inset-y-0 start-0 z-10 w-1.5" style={{ background: color }} />
+                  {p.image_url && <img src={p.image_url} alt="" loading="lazy" className="mb-2 h-20 w-full rounded-xl object-cover" />}
                   <span className="line-clamp-2 ps-1.5 font-bold leading-snug">{p.name}</span>
                   <span className="flex items-end justify-between ps-1.5">
                     <span className="font-bold text-brand">{money(p.price, settings.currency)}</span>
@@ -144,6 +165,7 @@ export default function POS() {
         <Cart onCheckout={() => setPaying(true)} onCollapse={() => setCartOpen(false)} />
       </aside>
 
+      {shiftStatus !== 'open' && <ShiftGate branch={branch} employee={employee} onLogout={doLogout} />}
       {scanner && <BarcodeScanner onScan={onScan} onClose={() => setScanner(false)} />}
       {paying && <PaymentModal onClose={() => { setPaying(false); setCartOpen(false) }} />}
       {shiftOpen && <Modal wide title="الصندوق اليومي" onClose={() => setShiftOpen(false)}><ShiftPanel branchId={branch.id} /></Modal>}
