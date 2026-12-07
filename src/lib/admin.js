@@ -4,6 +4,13 @@ import { toast } from '../store/useToast'
 export function errMsg(e) {
   const m = e?.message || ''
   if (!navigator.onLine) return 'لوحة الإدارة تحتاج اتصالًا بالإنترنت'
+  if (/plan_limit_products/.test(m)) return 'وصلت لحد الباقة المجانية (50 منتجًا). رقّ إلى برو للمتابعة'
+  if (/plan_limit_branches/.test(m)) return 'الباقة المجانية تسمح بفرع واحد فقط. رقّ إلى برو لإضافة فروع'
+  if (/cash_shifts_one_open/.test(m)) return 'يوجد صندوق مفتوح لهذا الفرع بالفعل'
+  if (/shift_not_open/.test(m)) return 'هذا الصندوق مغلق بالفعل'
+  if (/exceeds_balance/.test(m)) return 'المبلغ أكبر من الدين الحالي للزبون'
+  if (/po_not_receivable/.test(m)) return 'لا يمكن استلام هذه الفاتورة (ربما استُلمت من قبل)'
+  if (/po_locked/.test(m)) return 'فاتورة الشراء المستلمة لا يمكن تعديلها أو حذفها'
   if (/forbidden_branch/.test(m)) return 'هذا الإجراء خارج صلاحيات فرعك'
   if (e?.code === '42501' || /forbidden/.test(m)) return 'ليست لديك صلاحية، أو انتهت الجلسة (سجّل الخروج ثم ادخل مجددًا بـ PIN)'
   if (e?.code === '23505') return 'قيمة مكررة (الباركود أو الاسم أو الهاتف مستخدم من قبل)'
@@ -60,4 +67,4 @@ export const TYPE_LABELS = {
   stocktake: 'جرد', damage: 'تلف', receive: 'استلام بضاعة', transfer_in: 'تحويل وارد',
   transfer_out: 'تحويل صادر', sale: 'بيع', return: 'استرجاع', adjustment: 'تعديل',
 }
-export const PAY_LABELS = { cash: 'نقدًا', card: 'بطاقة', credit: 'آجل' }
+export { PAY_LABELS } from './payments'

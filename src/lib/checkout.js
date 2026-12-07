@@ -1,5 +1,6 @@
 import { queueSale } from './sync'
 import { receiptRef } from './format'
+import { isCashless } from './payments'
 import { useCatalog } from '../store/useCatalog'
 import { useSync } from '../store/useSync'
 
@@ -11,7 +12,7 @@ export async function completeSale({ cart, totals, method, paid, branch, employe
   const { settings } = useCatalog.getState()
   const id = crypto.randomUUID()
   const createdAt = new Date().toISOString()
-  const amountPaid = method === 'card' ? totals.total : paid
+  const amountPaid = isCashless(method) ? totals.total : paid
   const debt = method === 'credit' ? Math.max(totals.total - amountPaid, 0) : 0
 
   const payload = {
@@ -50,6 +51,7 @@ export async function completeSale({ cart, totals, method, paid, branch, employe
     date: createdAt,
     cashier: employee.full_name,
     customer: cart.customer?.name,
+    customerPhone: cart.customer?.phone || '',
     items: cart.items.map((i) => ({ name: i.product.name, quantity: i.quantity, price: i.product.price, total: i.quantity * i.product.price })),
     subtotal: totals.subtotal,
     discount: totals.discount,

@@ -32,3 +32,10 @@ export async function logoutEmployee(employeeId) {
   if (!navigator.onLine) return
   try { await supabase.rpc('logout_employee', { p_employee_id: employeeId }) } catch { /* لا يمنع الخروج */ }
 }
+
+/** بعد تغيير PIN: حدّث النسخة المحلية للدخول دون إنترنت (وإلا بقي الرمز القديم صالحًا محليًا) */
+export async function updateOfflinePin(branchId, employee, pin) {
+  const list = ((await get(key(branchId))) || []).filter((e) => e.employee.id !== employee.id)
+  list.push({ employee: { ...employee, must_change_pin: false }, digest: await digest(pin, employee.id) })
+  await set(key(branchId), list)
+}

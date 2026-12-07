@@ -6,6 +6,7 @@
  * ونرسله كصورة نقطية (ESC/POS GS v 0) فتظهر العربية صحيحة ومتصلة على أي طابعة.
  */
 import { money, num, dateTime, receiptRef } from './format'
+import { PAY_LABELS } from './payments'
 
 const SERVICES = [
   '000018f0-0000-1000-8000-00805f9b34fb',
@@ -209,8 +210,7 @@ export async function renderReceipt(receipt, paper = '58') {
     if (receipt.pointsDiscount > 0) row('خصم النقاط', `- ${money(receipt.pointsDiscount, cur)}`)
     if (receipt.tax > 0) row('الضريبة', money(receipt.tax, cur))
     row('الإجمالي', money(receipt.total, cur), true)
-    const methods = { cash: 'نقدًا', card: 'بطاقة', credit: 'آجل' }
-    row('طريقة الدفع', methods[receipt.method] || receipt.method)
+    row('طريقة الدفع', PAY_LABELS[receipt.method] || receipt.method)
     if (receipt.method === 'cash') { row('المدفوع', money(receipt.paid, cur)); row('الباقي', money(receipt.change, cur)) }
     if (receipt.method === 'credit' && receipt.total - receipt.paid > 0) row('المتبقي (آجل)', money(receipt.total - receipt.paid, cur))
     if (receipt.pointsEarned > 0) row('نقاط مكتسبة', String(receipt.pointsEarned))

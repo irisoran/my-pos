@@ -46,3 +46,12 @@ export async function syncPending() {
   }
   return { synced, failed }
 }
+
+/** يرفع كل الفواتير المعلّقة أو يرمي خطأ يشرح السبب (يُستعمل قبل إغلاق الصندوق) */
+export async function ensureSynced() {
+  if (!navigator.onLine) throw new Error('اتصل بالإنترنت أولًا: يجب رفع كل الفواتير المحلية قبل إغلاق الصندوق')
+  await syncPending()
+  const left = await getPending()
+  if (left.some((s) => s._failed)) throw new Error('توجد فواتير رفضها الخادم، راجع المشرف قبل الإغلاق')
+  if (left.length) throw new Error('تعذّر رفع كل الفواتير المحلية، حاول مجددًا بعد قليل')
+}
