@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Banknote, CreditCard, Wallet, Printer, CheckCircle2, Image as ImageIcon } from 'lucide-react'
+import { Banknote, CreditCard, Smartphone, Wallet, Printer, CheckCircle2, MessageCircle, Image as ImageIcon } from 'lucide-react'
 import Modal from './Modal'
 import { useCart } from '../store/useCart'
 import { useCatalog } from '../store/useCatalog'
@@ -9,11 +9,14 @@ import { toast } from '../store/useToast'
 import { useTotals } from '../lib/useTotals'
 import { completeSale } from '../lib/checkout'
 import { money, num } from '../lib/format'
+import { openWhatsApp, receiptText } from '../lib/whatsapp'
 import { connectPrinter, isBluetoothSupported, isPrinterConnected, printReceipt, receiptPreviewURL } from '../lib/printer'
 
 const METHODS = [
-  { key: 'cash', label: 'نقدًا', Icon: Banknote },
-  { key: 'card', label: 'بطاقة', Icon: CreditCard },
+  { key: 'cash', label: 'نقدي', Icon: Banknote },
+  { key: 'edahabia', label: 'الذهبية', Icon: CreditCard },
+  { key: 'cib', label: 'CIB', Icon: CreditCard },
+  { key: 'baridimob', label: 'BaridiMob', Icon: Smartphone },
   { key: 'credit', label: 'آجل', Icon: Wallet },
 ]
 
@@ -30,6 +33,8 @@ export default function PaymentModal({ onClose }) {
   const [busy, setBusy] = useState(false)
   const [receipt, setReceipt] = useState(null)
   const [preview, setPreview] = useState(null)
+  const [waOpen, setWaOpen] = useState(false)
+  const [waPhone, setWaPhone] = useState('')
 
   const paidNum = Number(paid) || 0
   const customer = cart.customer
@@ -42,7 +47,7 @@ export default function PaymentModal({ onClose }) {
     ? Math.min(customer.loyalty_points, Math.ceil((totals.subtotal - totals.discount) / settings.point_value))
     : 0
 
-  const valid = method === 'cash' ? paidNum >= totals.total : method === 'card' ? true : !!customer
+  const valid = method === 'cash' ? paidNum >= totals.total : method === 'credit' ? !!customer : true
 
   const print = async (r, manual = false) => {
     try {
@@ -54,6 +59,11 @@ export default function PaymentModal({ onClose }) {
     } catch (e) {
       if (e?.name !== 'NotFoundError') toast(e.message || 'تعذّرت الطباعة', 'error')
     }
+  }
+
+  const sendWA = () => {
+    const ok = openWhatsApp(receipt.customerPhone || waPhone, receiptText(receipt))
+    if (!ok) toast('رقم الهاتف غير صالح (مثال: 0770123456)', 'error')
   }
 
   const confirm = async () => {
@@ -86,6 +96,13 @@ export default function PaymentModal({ onClose }) {
               : <button className="btn-ghost" onClick={async () => setPreview(await receiptPreviewURL(receipt, paper))}><ImageIcon size={18} /> معاينة</button>}
             <button className="btn-primary" onClick={onClose}>بيع جديد</button>
           </div>
+          <button className="btn w-full bg-[#25D366] text-white" onClick={() => (receipt.customerPhone ? sendWA() : setWaOpen(true))}><MessageCircle size={18} /> إرسال الفاتورة عبر واتساب</button>
+          {waOpen && !receipt.customerPhone && (
+            <div className="flex gap-2">
+              <input autoFocus dir="ltr" inputMode="tel" className="field text-center" placeholder="رقم الزبون 0770…" value={waPhone} onChange={(e) => setWaPhone(e.target.value)} />
+              <button className="btn-primary px-4" onClick={sendWA}>إرسال</button>
+            </div>
+          )}
           {preview && <img src={preview} alt="الإيصال" className="mx-auto max-w-full rounded-lg border border-line" />}
         </div>
       </Modal>
