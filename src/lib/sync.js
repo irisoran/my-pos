@@ -1,7 +1,8 @@
-import { get, set } from 'idb-keyval'
+import { get, set, del } from 'idb-keyval'
 import { supabase, isNetworkError } from './supabase'
 
 const KEY = 'pending_sales'
+const SHIFT_KEY = 'pending_shift_open'
 
 export const getPending = async () => (await get(KEY)) || []
 
@@ -25,6 +26,13 @@ export async function syncPending() {
   let synced = 0
   let failed = 0
   try {
+    // أولًا: فتح وردية تمّ دون إنترنت (بوقته الفعلي) حتى تدخل مبيعاتها في تقرير Z
+    const ps = await get(SHIFT_KEY)
+    if (ps) {
+      const { error } = await supabase.rpc('open_shift', { p_branch: ps.branch_id, p_opening: ps.opening_cash, p_opened_at: ps.opened_at, p_employee: ps.employee_id })
+      if (error && isNetworkError(error)) return { synced: 0, failed: 0 }
+      await del(SHIFT_KEY) // نجح، أو الوردية مفتوحة أصلًا، أو خطأ منطقي لا ينفع تكراره
+    }
     const queue = await getPending()
     const remaining = []
     let stop = false
