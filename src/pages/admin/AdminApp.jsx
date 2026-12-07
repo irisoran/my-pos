@@ -1,19 +1,27 @@
 import { useState } from 'react'
-import { ArrowRight, BarChart3, Package, Boxes, Users, Settings as Cog } from 'lucide-react'
+import { ArrowRight, BarChart3, Package, Boxes, Users, Settings as Cog, Landmark, Truck, Wallet } from 'lucide-react'
 import { useSession, ROLE_LABELS } from '../../store/useSession'
 import { useNav } from '../../store/useNav'
+import { useCatalog } from '../../store/useCatalog'
+import { isProRow } from '../../lib/plan'
 import SyncBadge from '../../components/SyncBadge'
 import Reports from './Reports'
 import Products from './Products'
 import Inventory from './Inventory'
 import Employees from './Employees'
 import Settings from './Settings'
+import CashShifts from './CashShifts'
+import Debts from './Debts'
+import Purchases from './Purchases'
 
 // المدير العام: كل التبويبات — مدير الفرع: بدون الموظفين والإعدادات (والخادم يفرض ذلك أيضًا)
 const TABS = [
   { key: 'reports', label: 'التقارير', Icon: BarChart3, C: Reports, gmOnly: false },
+  { key: 'cash', label: 'الصندوق (Z)', Icon: Landmark, C: CashShifts, gmOnly: false },
+  { key: 'debts', label: 'الديون', Icon: Wallet, C: Debts, gmOnly: false },
   { key: 'products', label: 'المنتجات', Icon: Package, C: Products, gmOnly: false },
   { key: 'inventory', label: 'المخزون', Icon: Boxes, C: Inventory, gmOnly: false },
+  { key: 'purchases', label: 'الموردون والمشتريات', Icon: Truck, C: Purchases, gmOnly: false },
   { key: 'employees', label: 'الموظفون', Icon: Users, C: Employees, gmOnly: true },
   { key: 'settings', label: 'الإعدادات والفروع', Icon: Cog, C: Settings, gmOnly: true },
 ]
@@ -22,6 +30,7 @@ export default function AdminApp() {
   const { employee, branch } = useSession()
   const go = useNav((s) => s.go)
   const isGM = employee.role === 'general_manager'
+  const pro = useCatalog((s) => isProRow(s.settings))
   const tabs = TABS.filter((t) => isGM || !t.gmOnly)
   const [tab, setTab] = useState('reports')
   const Current = (tabs.find((t) => t.key === tab) || tabs[0]).C
@@ -33,7 +42,7 @@ export default function AdminApp() {
           <button onClick={() => go('pos')} className="flex items-center gap-1 rounded-xl bg-brand px-3 py-2 text-sm font-bold text-white"><ArrowRight size={16} /> الكاشير</button>
           <div className="min-w-0 flex-1 text-sm">
             <p className="truncate font-bold">{employee.full_name}</p>
-            <p className="truncate text-xs text-ink-soft">{ROLE_LABELS[employee.role]} · {branch?.name}</p>
+            <p className="truncate text-xs text-ink-soft">{ROLE_LABELS[employee.role]} · {branch?.name} · <b className={pro ? 'text-brand' : 'text-[#8A5A00]'}>{pro ? 'برو' : 'مجاني'}</b></p>
           </div>
           <SyncBadge />
         </div>

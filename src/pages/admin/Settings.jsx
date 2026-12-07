@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Plus, Building2 } from 'lucide-react'
+import { Plus, Building2, Sparkles, ShieldAlert } from 'lucide-react'
+import { clear } from 'idb-keyval'
 import { supabase } from '../../lib/supabase'
 import { useLoad, run, must } from '../../lib/admin'
 import Modal from '../../components/Modal'
+import UpgradeModal from '../../components/UpgradeModal'
+import { atLimit, isProRow } from '../../lib/plan'
+import { FREE_LIMITS } from '../../lib/config'
+import { dateTime } from '../../lib/format'
 import { Field, Toggle, Loading, ErrorBox, Badge } from '../../components/admin/ui'
 
 export default function Settings() {
@@ -16,6 +21,8 @@ export default function Settings() {
   const [f, setF] = useState(null)
   const [busy, setBusy] = useState(false)
   const [branch, setBranch] = useState(null)
+  const [upgrade, setUpgrade] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   useEffect(() => { if (data) setF({ ...data.settings }) }, [data])
   if (loading && !data) return <Loading />
   if (error) return <ErrorBox message={error} onRetry={reload} />
@@ -35,6 +42,19 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
+      <section className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4">
+        <div>
+          <p className="flex items-center gap-2 font-bold"><Sparkles size={18} className={isProRow(data.settings) ? 'text-brand' : 'text-[#8A5A00]'} /> الباقة: {isProRow(data.settings) ? 'برو' : 'مجانية'}</p>
+          <p className="text-sm text-ink-soft">
+            {isProRow(data.settings)
+              ? (data.settings.plan_expires_at ? `تنتهي في ${dateTime(data.settings.plan_expires_at).split(' ')[0]}` : 'اشتراك دائم')
+              : `${FREE_LIMITS.products} منتجًا وفرع واحد`}
+            {data.settings.plan === 'pro' && !isProRow(data.settings) && ' — انتهى الاشتراك'}
+          </p>
+        </div>
+        {!isProRow(data.settings) && <button className="btn-primary px-4 py-2" onClick={() => setUpgrade(true)}>ترقية</button>}
+      </section>
+
       <section className="space-y-3 rounded-2xl border border-line bg-white p-4">
         <h2 className="font-bold">إعدادات المتجر</h2>
         <Field label="اسم المتجر (يظهر في الإيصال)"><input className="field" value={f.store_name} onChange={(e) => set('store_name', e.target.value)} /></Field>
@@ -52,7 +72,7 @@ export default function Settings() {
       </section>
 
       <section>
-        <div className="mb-2 flex items-center justify-between"><h2 className="font-bold">الفروع والمستودعات</h2><button className="btn-primary px-3 py-2" onClick={() => setBranch({ name: '', address: '', phone: '', is_warehouse: false, is_active: true })}><Plus size={18} /> فرع</button></div>
+        <div className="mb-2 flex items-center justify-between"><h2 className="font-bold">الفروع والمستودعات</h2><button className="btn-primary px-3 py-2" onClick={() => (atLimit(data.settings, 'branches', data.branches.length) ? setUpgrade(true) : setBranch({ name: '', address: '', phone: '', is_warehouse: false, is_active: true }))}><Plus size={18} /> فرع</button></div>
         <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
           {data.branches.map((b) => (
             <li key={b.id}>
@@ -65,6 +85,15 @@ export default function Settings() {
           ))}
         </ul>
       </section>
+      <section className="space-y-2 rounded-2xl border border-danger/30 bg-white p-4">
+        <h2 className="flex items-center gap-2 font-bold text-danger"><ShieldAlert size={18} /> منطقة الخطر</h2>
+        <p className="text-sm text-ink-soft">حذف حساب المتجر يمحو نهائيًا كل الفروع والمنتجات والفواتير والزبائن والموظفين، ولا يمكن التراجع.</p>
+        <button className="btn-danger w-full" onClick={() => setDeleting(true)}>حذف حساب المتجر نهائيًا</button>
+        <p className="pt-1 text-center text-xs"><a href="/privacy" target="_blank" rel="noreferrer" className="font-bold text-brand underline">سياسة الخصوصية</a></p>
+      </section>
+
+      {upgrade && <UpgradeModal reason={!isProRow(data.settings) ? 'الباقة المجانية تسمح بفرع واحد فقط.' : undefined} onClose={() => setUpgrade(false)} />}
+      {deleting && <DeleteAccount store={f.store_name} onClose={() => setDeleting(false)} />}
       {branch && <BranchForm initial={branch} onClose={() => setBranch(null)} onSaved={() => { setBranch(null); reload() }} />}
     </div>
   )
@@ -93,6 +122,31 @@ function BranchForm({ initial, onClose, onSaved }) {
         <Field label="الهاتف"><input className="field" dir="ltr" value={f.phone} onChange={(e) => set('phone', e.target.value)} /></Field>
         <Toggle label="مستودع (لا يبيع مباشرة)" checked={f.is_warehouse} onChange={(v) => set('is_warehouse', v)} />
         <Toggle label="نشط" checked={f.is_active} onChange={(v) => set('is_active', v)} />
+      </div>
+    </Modal>
+  )
+}
+
+function DeleteAccount({ store, onClose }) {
+  const [word, setWord] = useState('')
+  const [busy, setBusy] = useState(false)
+  const go = async () => {
+    setBusy(true)
+    const ok = await run(async () => must(await supabase.rpc('delete_store_account', { p_confirm: 'DELETE' })))
+    if (!ok) return setBusy(false)
+    // تنظيف كل ما هو محلي ثم العودة لشاشة الدخول
+    await clear()
+    localStorage.clear()
+    await supabase.auth.signOut({ scope: 'local' })
+    window.location.href = '/'
+  }
+  return (
+    <Modal title="حذف حساب المتجر" onClose={onClose}
+      footer={<div className="flex gap-2 pb-2"><button className="btn-ghost flex-1" onClick={onClose}>إلغاء</button><button className="btn-danger flex-[2]" disabled={busy || word.trim() !== 'حذف'} onClick={go}>{busy ? 'جارٍ الحذف…' : 'حذف نهائي'}</button></div>}>
+      <div className="space-y-3 pb-3">
+        <p className="rounded-xl bg-danger/10 p-3 text-sm font-medium text-danger">سيُحذف متجر «{store}» وكل بياناته فورًا ونهائيًا، بما فيها أي فواتير محلية لم تُرفع بعد. لا يمكن استرجاعها.</p>
+        <p className="text-sm">للتأكيد اكتب كلمة <b>حذف</b>:</p>
+        <input autoFocus className="field text-center" value={word} onChange={(e) => setWord(e.target.value)} />
       </div>
     </Modal>
   )

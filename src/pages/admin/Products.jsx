@@ -4,6 +4,9 @@ import { supabase, fetchAll } from '../../lib/supabase'
 import { useLoad, run, must } from '../../lib/admin'
 import { money, num } from '../../lib/format'
 import Modal from '../../components/Modal'
+import UpgradeModal from '../../components/UpgradeModal'
+import { atLimit, isProRow } from '../../lib/plan'
+import { FREE_LIMITS } from '../../lib/config'
 import BarcodeScanner from '../../components/BarcodeScanner'
 import { Field, Toggle, Segmented, Loading, ErrorBox, Empty, Badge, Select } from '../../components/admin/ui'
 
@@ -16,12 +19,14 @@ export default function Products() {
       supabase.from('categories').select('*').order('sort_order').order('name').then(must),
       fetchAll(() => supabase.from('recipes').select('*')),
     ])
-    return { products, categories, recipes }
+    const plan = await supabase.from('settings').select('plan,plan_expires_at').eq('id', 1).single().then(must)
+    return { products, categories, recipes, plan }
   })
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('all')
   const [edit, setEdit] = useState(null)
   const [cats, setCats] = useState(false)
+  const [upgrade, setUpgrade] = useState(false)
 
   const list = useMemo(() => {
     if (!data) return []
@@ -47,8 +52,9 @@ export default function Products() {
           <input className="field ps-10" placeholder="بحث بالاسم أو الباركود" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <button className="btn-ghost px-3" onClick={() => setCats(true)} aria-label="الفئات"><Tags size={20} /></button>
-        <button className="btn-primary px-4" onClick={() => setEdit({ ...blank })}><Plus size={20} /> منتج</button>
+        <button className="btn-primary px-4" onClick={() => (atLimit(data.plan, 'products', data.products.length) ? setUpgrade(true) : setEdit({ ...blank }))}><Plus size={20} /> منتج</button>
       </div>
+      {!isProRow(data.plan) && <p className="mb-2 text-xs font-bold text-ink-soft">الباقة المجانية: {data.products.length} / {FREE_LIMITS.products} منتج</p>}
       <Segmented className="mb-3" value={filter} onChange={setFilter} options={[['all', 'النشطة'], ['composite', 'المركّبة'], ['raw', 'مواد خام'], ['inactive', 'المعطّلة']]} />
 
       {list.length === 0 && <Empty>لا توجد منتجات</Empty>}
@@ -81,6 +87,7 @@ export default function Products() {
       </ul>
 
       {edit && <ProductForm initial={edit} data={data} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload() }} />}
+      {upgrade && <UpgradeModal reason={`وصلت إلى ${FREE_LIMITS.products} منتجًا وهو حد الباقة المجانية.`} onClose={() => setUpgrade(false)} />}
       {cats && <CategoriesModal categories={data.categories} onClose={() => setCats(false)} onChanged={reload} />}
     </div>
   )

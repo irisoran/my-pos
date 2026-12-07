@@ -1,0 +1,97 @@
+import { useMemo, useState } from 'react'
+import { Search, MessageCircle } from 'lucide-react'
+import { supabase, fetchAll } from '../../lib/supabase'
+import { useLoad, run, must } from '../../lib/admin'
+import { useSession } from '../../store/useSession'
+import { useCatalog } from '../../store/useCatalog'
+import { DEBT_METHODS } from '../../lib/payments'
+import { debtText, openWhatsApp } from '../../lib/whatsapp'
+import { toast } from '../../store/useToast'
+import { dateTime, money, num } from '../../lib/format'
+import Modal from '../../components/Modal'
+import { Field, Segmented, Stat, Loading, ErrorBox, Empty, Badge } from '../../components/admin/ui'
+
+export default function Debts() {
+  const cur = useCatalog((s) => s.settings.currency)
+  const [q, setQ] = useState('')
+  const [sel, setSel] = useState(null)
+  const { data, loading, error, reload } = useLoad(() =>
+    fetchAll(() => supabase.from('customers').select('id,name,phone,balance,loyalty_points').gt('balance', 0).order('balance', { ascending: false })))
+
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    return (data || []).filter((c) => !s || c.name.toLowerCase().includes(s) || (c.phone || '').includes(s))
+  }, [data, q])
+  const total = (data || []).reduce((a, c) => a + Number(c.balance), 0)
+
+  if (loading && !data) return <Loading />
+  if (error) return <ErrorBox message={error} onRetry={reload} />
+  return (
+    <div className="mx-auto max-w-3xl">
+      <div className="mb-3 grid grid-cols-2 gap-2"><Stat label="إجمالي الديون" value={money(total, cur)} tone="text-danger" /><Stat label="عدد المدينين" value={num(data.length)} /></div>
+      <div className="relative mb-3">
+        <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-ink-mute" />
+        <input className="field ps-10" placeholder="بحث بالاسم أو الهاتف" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white">
+        {list.map((c) => (
+          <li key={c.id}>
+            <button onClick={() => setSel(c)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start active:bg-paper">
+              <span><span className="block font-bold">{c.name}</span><span dir="ltr" className="block text-start text-sm text-ink-soft">{c.phone || 'بدون هاتف'}</span></span>
+              <Badge tone="bg-danger/10 text-danger">{money(c.balance, cur)}</Badge>
+            </button>
+          </li>
+        ))}
+        {list.length === 0 && <li><Empty>{data.length ? 'لا نتائج' : 'لا توجد ديون 🎉'}</Empty></li>}
+      </ul>
+      {sel && <DebtModal customer={sel} cur={cur} onClose={() => setSel(null)} onDone={() => { setSel(null); reload() }} />}
+    </div>
+  )
+}
+
+function DebtModal({ customer, cur, onClose, onDone }) {
+  const { branch } = useSession()
+  const store = useCatalog((s) => s.settings.store_name)
+  const [amount, setAmount] = useState(String(customer.balance))
+  const [method, setMethod] = useState('cash')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const history = useLoad(async () => must(await supabase.from('customer_payments').select('id,amount,method,balance_after,created_at,employees(full_name)').eq('customer_id', customer.id).order('created_at', { ascending: false }).limit(20)), [customer.id])
+  const amt = Number(amount) || 0
+
+  const pay = async () => {
+    setBusy(true)
+    const ok = await run(async () => must(await supabase.rpc('record_customer_payment', { p_customer: customer.id, p_branch: branch.id, p_amount: amt, p_method: method, p_note: note || null })), 'تم تسجيل الدفعة')
+    setBusy(false)
+    if (ok) onDone()
+  }
+
+  const remind = () => {
+    if (!openWhatsApp(customer.phone, debtText({ store, name: customer.name, balance: customer.balance, currency: cur }))) toast('لا يوجد رقم هاتف صالح لهذا الزبون', 'error')
+  }
+
+  return (
+    <Modal title={customer.name} onClose={onClose}
+      footer={<div className="flex gap-2 pb-2"><button className="btn-ghost flex-1" onClick={remind}><MessageCircle size={18} /> تذكير</button><button className="btn-primary flex-[2]" disabled={busy || amt <= 0 || amt > Number(customer.balance)} onClick={pay}>{busy ? '…' : 'تسجيل الدفعة'}</button></div>}>
+      <div className="space-y-3 pb-3">
+        <p className="rounded-xl bg-danger/10 p-3 text-center font-bold text-danger">الدين الحالي: {money(customer.balance, cur)}</p>
+        <Field label="مبلغ الدفعة">
+          <div className="flex gap-2">
+            <input autoFocus className="field text-center text-xl font-bold" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} />
+            <button className="btn-ghost px-3" onClick={() => setAmount(String(customer.balance))}>الكل</button>
+          </div>
+        </Field>
+        {amt > Number(customer.balance) && <p className="text-sm font-medium text-danger">المبلغ أكبر من الدين</p>}
+        <Field label="طريقة الدفع"><Segmented value={method} onChange={setMethod} options={DEBT_METHODS} /></Field>
+        <input className="field" placeholder="ملاحظة (اختياري)" value={note} onChange={(e) => setNote(e.target.value)} />
+        <div>
+          <p className="mb-1 text-sm font-bold text-ink-soft">آخر الدفعات</p>
+          <ul className="divide-y divide-line rounded-xl border border-line text-sm">
+            {(history.data || []).map((h) => <li key={h.id} className="flex justify-between px-3 py-2"><span>{dateTime(h.created_at)} · {h.employees?.full_name || '—'}</span><b>{money(h.amount, cur)}</b></li>)}
+            {history.data?.length === 0 && <li className="px-3 py-3 text-center text-ink-mute">لا توجد دفعات سابقة</li>}
+          </ul>
+        </div>
+      </div>
+    </Modal>
+  )
+}
