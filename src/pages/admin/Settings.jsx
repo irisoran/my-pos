@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Plus, Building2, Sparkles, ShieldAlert } from 'lucide-react'
-import { clear } from 'idb-keyval'
+import { Plus, Building2, Sparkles, ShieldAlert, LogOut } from 'lucide-react'
+import { clear, get as idbGet } from 'idb-keyval'
 import { supabase } from '../../lib/supabase'
 import { useLoad, run, must } from '../../lib/admin'
 import Modal from '../../components/Modal'
@@ -8,6 +8,11 @@ import UpgradeModal from '../../components/UpgradeModal'
 import { atLimit, isProRow } from '../../lib/plan'
 import { FREE_LIMITS } from '../../lib/config'
 import { dateTime } from '../../lib/format'
+import { removeAllImages } from '../../lib/image'
+import { getPending } from '../../lib/sync'
+import { useSync } from '../../store/useSync'
+import { useSession } from '../../store/useSession'
+import { logoutEmployee } from '../../lib/auth'
 import { Field, Toggle, Loading, ErrorBox, Badge } from '../../components/admin/ui'
 
 export default function Settings() {
@@ -23,6 +28,7 @@ export default function Settings() {
   const [branch, setBranch] = useState(null)
   const [upgrade, setUpgrade] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [unlinking, setUnlinking] = useState(false)
   useEffect(() => { if (data) setF({ ...data.settings }) }, [data])
   if (loading && !data) return <Loading />
   if (error) return <ErrorBox message={error} onRetry={reload} />
@@ -42,6 +48,10 @@ export default function Settings() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
+      <button onClick={() => setUnlinking(true)} className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-danger bg-white px-4 py-4 text-lg font-bold text-danger active:bg-danger/5">
+        <LogOut size={22} /> فك ربط الجهاز / تسجيل خروج المتجر
+      </button>
+
       <section className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4">
         <div>
           <p className="flex items-center gap-2 font-bold"><Sparkles size={18} className={isProRow(data.settings) ? 'text-brand' : 'text-[#8A5A00]'} /> الباقة: {isProRow(data.settings) ? 'برو' : 'مجانية'}</p>
@@ -93,6 +103,7 @@ export default function Settings() {
       </section>
 
       {upgrade && <UpgradeModal reason={!isProRow(data.settings) ? 'الباقة المجانية تسمح بفرع واحد فقط.' : undefined} onClose={() => setUpgrade(false)} />}
+      {unlinking && <UnlinkDevice onClose={() => setUnlinking(false)} />}
       {deleting && <DeleteAccount store={f.store_name} onClose={() => setDeleting(false)} />}
       {branch && <BranchForm initial={branch} onClose={() => setBranch(null)} onSaved={() => { setBranch(null); reload() }} />}
     </div>
@@ -132,6 +143,7 @@ function DeleteAccount({ store, onClose }) {
   const [busy, setBusy] = useState(false)
   const go = async () => {
     setBusy(true)
+    await removeAllImages()   // ملفات التخزين لا تُحذف بـ SQL، فنحذفها من الواجهة أولًا
     const ok = await run(async () => must(await supabase.rpc('delete_store_account', { p_confirm: 'DELETE' })))
     if (!ok) return setBusy(false)
     // تنظيف كل ما هو محلي ثم العودة لشاشة الدخول
@@ -147,6 +159,37 @@ function DeleteAccount({ store, onClose }) {
         <p className="rounded-xl bg-danger/10 p-3 text-sm font-medium text-danger">سيُحذف متجر «{store}» وكل بياناته فورًا ونهائيًا، بما فيها أي فواتير محلية لم تُرفع بعد. لا يمكن استرجاعها.</p>
         <p className="text-sm">للتأكيد اكتب كلمة <b>حذف</b>:</p>
         <input autoFocus className="field text-center" value={word} onChange={(e) => setWord(e.target.value)} />
+      </div>
+    </Modal>
+  )
+}
+
+function UnlinkDevice({ onClose }) {
+  const employee = useSession((s) => s.employee)
+  const [busy, setBusy] = useState(false)
+  const [lost, setLost] = useState(0)
+
+  const go = async (force = false) => {
+    setBusy(true)
+    if (navigator.onLine) await useSync.getState().sync().catch(() => {})
+    const left = (await getPending()).length + ((await idbGet('pending_shift_open')) ? 1 : 0)
+    if (left > 0 && !force) { setLost(left); setBusy(false); return }
+    try { if (navigator.onLine && employee) await logoutEmployee(employee.id) } catch { /* لا يمنع الفك */ }
+    await clear()
+    localStorage.clear()
+    await supabase.auth.signOut({ scope: 'local' })
+    window.location.href = '/'
+  }
+
+  return (
+    <Modal title="فك ربط الجهاز" onClose={onClose}
+      footer={<div className="flex gap-2 pb-2"><button className="btn-ghost flex-1" onClick={onClose}>إلغاء</button>
+        {lost > 0
+          ? <button className="btn-danger flex-[2]" disabled={busy} onClick={() => go(true)}>فك الربط وفقدان {lost}</button>
+          : <button className="btn-danger flex-[2]" disabled={busy} onClick={() => go(false)}>{busy ? 'جارٍ المزامنة…' : 'فك الربط'}</button>}</div>}>
+      <div className="space-y-3 pb-3">
+        <p className="text-sm leading-7">سيُسجَّل خروج حساب المتجر من هذا الجهاز وتُمسح بياناته المحلية (السلال المعلّقة والنسخ المحفوظة). بياناتك على الخادم لا تتأثر، ويمكنك إعادة التفعيل بالبريد وكلمة المرور.</p>
+        {lost > 0 && <p className="rounded-xl bg-danger/10 p-3 text-sm font-medium text-danger">تعذّر رفع {lost} عنصر محلي (فواتير أو افتتاح صندوق). إن فككت الربط الآن فستضيع نهائيًا. الأفضل الاتصال بالإنترنت ثم المحاولة.</p>}
       </div>
     </Modal>
   )

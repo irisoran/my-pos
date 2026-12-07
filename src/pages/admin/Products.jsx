@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
-import { Plus, Search, Tags, ScanBarcode, Trash2, FlaskConical } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { Plus, Search, Tags, ScanBarcode, Trash2, FlaskConical, Camera, ImagePlus, Image as ImageIcon } from 'lucide-react'
 import { supabase, fetchAll } from '../../lib/supabase'
 import { useLoad, run, must } from '../../lib/admin'
 import { money, num } from '../../lib/format'
+import { compressImage, uploadProductImage, removeImageByUrl } from '../../lib/image'
+import { toast } from '../../store/useToast'
 import Modal from '../../components/Modal'
 import UpgradeModal from '../../components/UpgradeModal'
 import { atLimit, isProRow } from '../../lib/plan'
@@ -65,7 +67,9 @@ export default function Products() {
           return (
             <li key={p.id}>
               <button onClick={() => setEdit({ ...p, barcode: p.barcode || '', category_id: p.category_id || '', price: String(p.price), cost: String(p.cost) })} className="flex w-full items-center gap-3 px-4 py-3 text-start active:bg-paper">
-                <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ background: c?.color || '#DCE3DE' }} />
+                {p.image_url
+                  ? <img src={p.image_url} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-xl border border-line object-cover" />
+                  : <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ background: c?.color || '#DCE3DE' }} />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-bold">{p.name}</span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-soft">
@@ -98,6 +102,8 @@ function ProductForm({ initial, data, onClose, onSaved }) {
   const [rows, setRows] = useState(() => data.recipes.filter((r) => r.product_id === initial.id).map((r) => ({ ingredient_id: r.ingredient_id, quantity: String(r.quantity) })))
   const [scan, setScan] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [img, setImg] = useState(null)          // صورة جديدة مضغوطة { blob, ext, preview }
+  const [imgCleared, setImgCleared] = useState(false)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
   const ingredients = data.products.filter((p) => !p.is_composite && p.id !== f.id && p.is_active)
   const costOf = (id) => Number(data.products.find((p) => p.id === id)?.cost || 0)
@@ -113,6 +119,9 @@ function ProductForm({ initial, data, onClose, onSaved }) {
         category_id: f.category_id || null, is_composite: f.is_composite, is_sellable: f.is_sellable,
         track_stock: f.track_stock, is_active: f.is_active,
       }
+      row.image_url = f.image_url || null
+      if (img) { row.image_url = await uploadProductImage(img.blob, img.ext); if (f.image_url) removeImageByUrl(f.image_url) }
+      else if (imgCleared) { if (f.image_url) removeImageByUrl(f.image_url); row.image_url = null }
       let id = f.id
       if (id) must(await supabase.from('products').update(row).eq('id', id))
       else id = must(await supabase.from('products').insert(row).select('id').single()).id
@@ -128,6 +137,7 @@ function ProductForm({ initial, data, onClose, onSaved }) {
     <Modal wide title={f.id ? 'تعديل منتج' : 'منتج جديد'} onClose={onClose}
       footer={<div className="flex gap-2 pb-2"><button className="btn-ghost flex-1" onClick={onClose}>إلغاء</button><button className="btn-primary flex-[2]" disabled={busy} onClick={save}>{busy ? '…' : 'حفظ'}</button></div>}>
       <div className="space-y-3 pb-3">
+        <ImagePicker url={img ? img.preview : imgCleared ? null : f.image_url} onPick={(v) => { setImg(v); setImgCleared(false) }} onClear={() => { setImg(null); setImgCleared(true) }} />
         <Field label="الاسم"><input className="field" value={f.name} onChange={(e) => set('name', e.target.value)} /></Field>
         <Field label="الباركود">
           <div className="flex gap-2">
@@ -205,5 +215,36 @@ function CategoriesModal({ categories, onClose, onChanged }) {
         {categories.length === 0 && <Empty>لا توجد فئات</Empty>}
       </ul>
     </Modal>
+  )
+}
+
+function ImagePicker({ url, onPick, onClear }) {
+  const cam = useRef(null)
+  const gal = useRef(null)
+  const [busy, setBusy] = useState(false)
+  const handle = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true)
+    try {
+      const { blob, ext } = await compressImage(file)
+      onPick({ blob, ext, preview: URL.createObjectURL(blob) })
+    } catch { toast('تعذّرت معالجة الصورة', 'error') }
+    finally { setBusy(false) }
+  }
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-paper">
+        {url ? <img src={url} alt="" className="h-full w-full object-cover" /> : <ImageIcon className="text-ink-mute" />}
+      </div>
+      <div className="flex flex-1 flex-col gap-2">
+        <button type="button" disabled={busy} className="btn-ghost py-2" onClick={() => cam.current?.click()}><Camera size={18} /> {busy ? '…' : 'التقاط صورة'}</button>
+        <button type="button" disabled={busy} className="btn-ghost py-2" onClick={() => gal.current?.click()}><ImagePlus size={18} /> من المعرض</button>
+        {url && <button type="button" className="text-sm font-bold text-danger" onClick={onClear}>إزالة الصورة</button>}
+      </div>
+      <input ref={cam} type="file" accept="image/*" capture="environment" className="hidden" onChange={handle} />
+      <input ref={gal} type="file" accept="image/*" className="hidden" onChange={handle} />
+    </div>
   )
 }
