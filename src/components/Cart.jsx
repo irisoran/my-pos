@@ -1,18 +1,37 @@
 import { useState } from 'react'
-import { Minus, Plus, Trash2, User, X, Percent, ChevronDown } from 'lucide-react'
+import { Minus, Plus, Trash2, User, X, Percent, ChevronDown, Utensils, ChefHat } from 'lucide-react'
 import { useCart } from '../store/useCart'
 import { useCatalog } from '../store/useCatalog'
 import { useTotals } from '../lib/useTotals'
 import { money, num } from '../lib/format'
 import DiscountModal from './DiscountModal'
 import CustomerPicker from './CustomerPicker'
+import TicketsModal from './TicketsModal'
+import { useSession } from '../store/useSession'
+import { sendTicketToKitchen } from '../lib/kitchen'
+import { toast } from '../store/useToast'
 
 export default function Cart({ onCheckout, onCollapse }) {
-  const { items, setQty, remove, clear, customer, setCustomer, discountType, discountValue } = useCart()
+  const { items, setQty, remove, clear, customer, setCustomer, discountType, discountValue, ticketName, sent, parked } = useCart()
+  const branch = useSession((s) => s.branch)
   const currency = useCatalog((s) => s.settings.currency)
   const totals = useTotals()
   const [discountOpen, setDiscountOpen] = useState(false)
   const [customerOpen, setCustomerOpen] = useState(false)
+  const [ticketsOpen, setTicketsOpen] = useState(false)
+  const [sending, setSending] = useState(false)
+  const unsent = items.map((i) => ({ product: i.product, quantity: i.quantity - (sent[i.product.id] || 0) })).filter((i) => i.quantity > 0)
+
+  const sendKitchen = async () => {
+    if (!ticketName.trim()) { toast('سمِّ الطلب أولًا (طاولة أو اسم الزبون)', 'error'); setTicketsOpen(true); return }
+    setSending(true)
+    try {
+      await sendTicketToKitchen({ branchId: branch.id, ticketName, items: unsent })
+      useCart.getState().markSent()
+      toast('أُرسل للمطبخ ✓', 'success')
+    } catch (e) { toast(e.message, 'error') }
+    finally { setSending(false) }
+  }
 
   return (
     <div className="flex h-full flex-col bg-white">
@@ -20,6 +39,13 @@ export default function Cart({ onCheckout, onCollapse }) {
         <button onClick={onCollapse} className="flex items-center gap-1 font-bold md:hidden"><ChevronDown size={20} /> السلة</button>
         <h2 className="hidden font-bold md:block">السلة</h2>
         {items.length > 0 && <button onClick={clear} className="flex items-center gap-1 text-sm font-medium text-danger"><Trash2 size={16} /> تفريغ</button>}
+      </div>
+
+      <div className="flex items-center gap-2 border-b border-line bg-paper px-4 py-2">
+        <button onClick={() => setTicketsOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl bg-white px-3 py-2 text-start text-sm font-bold">
+          <Utensils size={16} className="shrink-0 text-brand" /><span className="truncate">{ticketName || 'طلب جديد (بدون اسم)'}</span>
+        </button>
+        <button onClick={() => setTicketsOpen(true)} className="shrink-0 rounded-xl bg-white px-3 py-2 text-sm font-bold">طاولات ({parked.length})</button>
       </div>
 
       <div className="flex gap-2 border-b border-line px-4 py-2">
@@ -39,7 +65,7 @@ export default function Cart({ onCheckout, onCollapse }) {
         {items.map(({ product, quantity }) => (
           <li key={product.id} className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
-              <p className="truncate font-bold">{product.name}</p>
+              <p className="truncate font-bold">{product.name}{(sent[product.id] || 0) >= quantity && <span className="ms-1.5 rounded bg-brand-soft px-1.5 py-0.5 text-[10px] text-brand-dark">أُرسل</span>}</p>
               <p className="text-sm text-ink-soft">{money(product.price, currency)}</p>
             </div>
             <div className="flex items-center gap-1">
@@ -62,10 +88,12 @@ export default function Cart({ onCheckout, onCollapse }) {
         {totals.discount > 0 && <div className="flex justify-between text-danger"><span>الخصم</span><span>- {money(totals.discount, currency)}</span></div>}
         {totals.tax > 0 && <div className="flex justify-between"><span className="text-ink-soft">الضريبة</span><span>{money(totals.tax, currency)}</span></div>}
         <div className="flex justify-between pb-2 text-xl font-bold"><span>الإجمالي</span><span>{money(totals.total, currency)}</span></div>
+        {unsent.length > 0 && <button className="btn-ghost mb-2 w-full" disabled={sending} onClick={sendKitchen}><ChefHat size={18} /> {sending ? '…' : `إرسال للمطبخ (${unsent.reduce((n, i) => n + i.quantity, 0)})`}</button>}
         <button className="btn-primary w-full py-4 text-lg" disabled={items.length === 0} onClick={onCheckout}>دفع {items.length > 0 && money(totals.total, currency)}</button>
       </div>
 
       {discountOpen && <DiscountModal currency={currency} onClose={() => setDiscountOpen(false)} />}
+      {ticketsOpen && <TicketsModal onClose={() => setTicketsOpen(false)} />}
       {customerOpen && <CustomerPicker onClose={() => setCustomerOpen(false)} />}
     </div>
   )

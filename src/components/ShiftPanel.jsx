@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import { Landmark, Lock, Unlock, CheckCircle2 } from 'lucide-react'
+import { Landmark, Lock, Unlock, CheckCircle2, Calculator, CloudOff } from 'lucide-react'
 import { supabase, fetchAll } from '../lib/supabase'
 import { useLoad, run, must } from '../lib/admin'
 import { ensureSynced } from '../lib/sync'
 import { useSync } from '../store/useSync'
+import { useShift } from '../store/useShift'
+import { useSession } from '../store/useSession'
 import { useCatalog } from '../store/useCatalog'
 import { toast } from '../store/useToast'
 import { dateTime, money } from '../lib/format'
 import { isCashless } from '../lib/payments'
+import CashCounter from './CashCounter'
 import { Field, Loading, ErrorBox, Stat } from './admin/ui'
 
 const numOnly = (v) => v.replace(/[^\d.]/g, '')
@@ -15,22 +18,26 @@ const numOnly = (v) => v.replace(/[^\d.]/g, '')
 /** فتح/إغلاق الصندوق (Z-Report) لفرع واحد. يُستعمل في الكاشير ولوحة الإدارة. */
 export default function ShiftPanel({ branchId, onChanged }) {
   const cur = useCatalog((s) => s.settings.currency)
+  const employee = useSession((s) => s.employee)
+  const st = useShift()
   const { data: shift, loading, error, reload } = useLoad(async () => {
     if (!branchId) return null
     return must(await supabase.from('cash_shifts').select('*').eq('branch_id', branchId).eq('status', 'open').maybeSingle())
   }, [branchId])
   const [opening, setOpening] = useState('')
   const [counted, setCounted] = useState('')
+  const [useCounter, setUseCounter] = useState(false)
   const [note, setNote] = useState('')
   const [preview, setPreview] = useState(null)
   const [report, setReport] = useState(null)
   const [busy, setBusy] = useState(false)
 
   const changed = () => { reload(); onChanged?.() }
+  const localOpen = st.branchId === branchId && st.status === 'open' && st.shift?.local
 
   const open = async () => {
     setBusy(true)
-    const ok = await run(async () => must(await supabase.rpc('open_shift', { p_branch: branchId, p_opening: Number(opening) || 0 })), 'تم فتح الصندوق')
+    const ok = await run(() => useShift.getState().open(branchId, Number(opening) || 0, employee.id), 'تم فتح الصندوق')
     setBusy(false)
     if (ok) { setOpening(''); setReport(null); changed() }
   }
@@ -57,17 +64,26 @@ export default function ShiftPanel({ branchId, onChanged }) {
     } finally { setBusy(false) }
   }
 
-  // الخطوة 2: الإغلاق الفعلي
+  // الخطوة 2: الإغلاق الفعلي (المبلغ المعدود إلزامي)
   const close = async () => {
     setBusy(true)
     const ok = await run(async () => {
-      must(await supabase.rpc('close_shift', { p_shift: shift.id, p_counted: Number(counted) || 0, p_note: note || null }))
+      must(await supabase.rpc('close_shift', { p_shift: shift.id, p_counted: Number(counted), p_note: note || null }))
       setReport(must(await supabase.from('cash_shifts').select('*').eq('id', shift.id).single()))
+      await useShift.getState().markClosed(branchId)
     }, 'تم إغلاق الصندوق')
     setBusy(false)
-    if (ok) { setPreview(null); setCounted(''); setNote(''); changed() }
+    if (ok) { setPreview(null); setCounted(''); setUseCounter(false); setNote(''); changed() }
   }
 
+  if (localOpen && !shift && !report) {
+    return (
+      <div className="space-y-2 pb-2">
+        <p className="flex items-center gap-2 font-bold text-brand"><Landmark size={18} /> الصندوق مفتوح (محليًا)</p>
+        <p className="flex items-start gap-2 rounded-xl bg-amber-pos/15 p-3 text-sm font-medium text-[#8A5A00]"><CloudOff size={18} className="mt-0.5 shrink-0" /> فُتح بدون إنترنت برصيد {money(st.shift.opening_cash, cur)} وينتظر الرفع. يلزم اتصال لإغلاقه.</p>
+      </div>
+    )
+  }
   if (loading && shift === null && !report) return <Loading />
   if (error) return <ErrorBox message={error} onRetry={reload} />
 
@@ -99,7 +115,7 @@ export default function ShiftPanel({ branchId, onChanged }) {
         <Field label={`رصيد الافتتاح في الدرج (${cur})`}>
           <input className="field text-center text-xl font-bold" inputMode="decimal" placeholder="0" value={opening} onChange={(e) => setOpening(numOnly(e.target.value))} />
         </Field>
-        <button className="btn-primary w-full" disabled={busy} onClick={open}><Unlock size={18} /> {busy ? '…' : 'فتح الصندوق'}</button>
+        <button className="btn-primary w-full" disabled={busy || opening === ''} onClick={open}><Unlock size={18} /> {busy ? '…' : 'فتح الصندوق'}</button>
       </div>
     )
   }
@@ -110,7 +126,7 @@ export default function ShiftPanel({ branchId, onChanged }) {
       <p className="flex items-center gap-2 font-bold text-brand"><Landmark size={18} /> الصندوق مفتوح منذ {dateTime(shift.opened_at)}</p>
       {!preview ? (
         <>
-          <p className="text-sm text-ink-soft">رصيد الافتتاح: {money(shift.opening_cash, cur)}. عند الإغلاق تُرفع كل الفواتير المحلية أولًا ثم يُحسب النقد المتوقع.</p>
+          <p className="text-sm text-ink-soft">رصيد الافتتاح: {money(shift.opening_cash, cur)}. عند الإغلاق تُرفع كل الفواتير المحلية أولًا ثم يُحسب النقد المتوقع، ويجب عدّ النقود فعليًا وإدخال المبلغ.</p>
           <button className="btn-primary w-full" disabled={busy} onClick={startClose}>{busy ? 'جارٍ المزامنة…' : 'إغلاق الصندوق'}</button>
         </>
       ) : (
@@ -124,9 +140,14 @@ export default function ShiftPanel({ branchId, onChanged }) {
             <Row l="مبيعات آجلة" v={money(preview.credit, cur)} mute />
             <div className="flex justify-between border-t border-line pt-2 text-base font-bold"><span>النقد المتوقع في الدرج</span><span>{money(preview.expected, cur)}</span></div>
           </div>
-          <Field label="المبلغ المعدود فعليًا في الدرج">
-            <input autoFocus className="field text-center text-2xl font-bold" inputMode="decimal" value={counted} onChange={(e) => setCounted(numOnly(e.target.value))} />
-          </Field>
+          <button className="btn-ghost w-full py-2" onClick={() => setUseCounter(!useCounter)}><Calculator size={18} /> {useCounter ? 'إدخال المبلغ يدويًا' : 'عدّ بالفئات'}</button>
+          {useCounter
+            ? <CashCounter onTotal={(t) => setCounted(String(t))} />
+            : (
+              <Field label="المبلغ المعدود فعليًا في الدرج">
+                <input autoFocus className="field text-center text-2xl font-bold" inputMode="decimal" value={counted} onChange={(e) => setCounted(numOnly(e.target.value))} />
+              </Field>
+            )}
           {counted !== '' && <p className={`text-center text-lg font-bold ${diff === 0 ? 'text-brand' : diff < 0 ? 'text-danger' : 'text-[#8A5A00]'}`}>{diff === 0 ? 'مطابق ✓' : diff < 0 ? `عجز ${money(-diff, cur)}` : `زيادة ${money(diff, cur)}`}</p>}
           <input className="field" placeholder="ملاحظة (اختياري)" value={note} onChange={(e) => setNote(e.target.value)} />
           <div className="flex gap-2">
