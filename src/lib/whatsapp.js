@@ -22,7 +22,7 @@ export function openWhatsApp(rawPhone, text) {
 export function receiptText(r) {
   const cur = r.currency || 'دج'
   const lines = r.items.map((i) => `• ${num(i.quantity)} × ${i.name} = ${num(i.total)} ${cur}`)
-  const out = [`🧾 *${r.store}*`, `فاتورة رقم ${r.ref}`, dateTime(r.date), '──────────', ...lines, '──────────']
+  const out = [`🧾 *${r.store}*`, `فاتورة رقم ${r.ref}`, ...(r.ticket ? [`الطلب: ${r.ticket}`] : []), dateTime(r.date), '──────────', ...lines, '──────────']
   if (r.discount > 0) out.push(`الخصم: - ${money(r.discount, cur)}`)
   if (r.pointsDiscount > 0) out.push(`خصم النقاط: - ${money(r.pointsDiscount, cur)}`)
   if (r.tax > 0) out.push(`الضريبة: ${money(r.tax, cur)}`)

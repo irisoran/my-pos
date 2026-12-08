@@ -196,6 +196,7 @@ export async function renderReceipt(receipt, paper = '58') {
     if (receipt.branch) text(receipt.branch, { align: 'center' })
     rule()
     row('رقم الإيصال', receipt.ref)
+    if (receipt.ticket) row('الطلب', receipt.ticket)
     row('التاريخ', dateTime(receipt.date))
     if (receipt.cashier) row('الكاشير', receipt.cashier)
     if (receipt.customer) row('العميل', receipt.customer)

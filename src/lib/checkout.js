@@ -25,11 +25,13 @@ export async function completeSale({ cart, totals, method, paid, branch, employe
     discount_type: cart.discountType,
     discount_value: cart.discountValue,
     points_redeemed: totals.pointsUsed,
+    note: cart.ticketName?.trim() || null,
     created_at: createdAt,
     items: cart.items.map((i) => ({ product_id: i.product.id, quantity: i.quantity, unit_price: i.product.price })),
   }
 
-  await queueSale(payload)
+  const receipt = buildReceipt()
+  await queueSale({ ...payload, _receipt: receipt })
   await useCatalog.getState().applySale({
     items: cart.items,
     customerId: cart.customer?.id,
@@ -41,7 +43,10 @@ export async function completeSale({ cart, totals, method, paid, branch, employe
   await sync.refreshPending()
   sync.sync() // بدون await
 
-  return {
+  return receipt
+
+  function buildReceipt() {
+    return {
     id,
     store: settings.store_name,
     currency: settings.currency,
@@ -62,5 +67,7 @@ export async function completeSale({ cart, totals, method, paid, branch, employe
     change: method === 'cash' ? Math.max(amountPaid - totals.total, 0) : 0,
     method,
     pointsEarned: totals.pointsEarned,
+    ticket: cart.ticketName?.trim() || '',
+    }
   }
 }
