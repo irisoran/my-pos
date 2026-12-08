@@ -7,6 +7,7 @@ import { useSession } from '../../store/useSession'
 import { useCatalog } from '../../store/useCatalog'
 import { dateTime, money, num } from '../../lib/format'
 import ShiftPanel from '../../components/ShiftPanel'
+import { usePro } from '../../lib/plan'
 import { Segmented, Select, Loading, ErrorBox, Empty, Badge, Th, Td } from '../../components/admin/ui'
 
 export default function CashShifts() {
@@ -17,6 +18,7 @@ export default function CashShifts() {
   const [from, setFrom] = useState(ymd(new Date()))
   const [to, setTo] = useState(ymd(new Date()))
   const [branchId, setBranchId] = useState(myBranch?.id || '')
+  const pro = usePro()
   const [lo, hi] = periodRange(period, from, to)
 
   const meta = useLoad(async () => {
@@ -33,6 +35,14 @@ export default function CashShifts() {
   }, [lo, hi, branchId])
 
   const m = meta.data
+  if (!pro) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-3">
+        <section className="rounded-2xl border border-line bg-white p-4"><h2 className="mb-3 font-bold">وردية هذا الفرع</h2><ShiftPanel branchId={myBranch?.id} /></section>
+        <p className="rounded-2xl bg-amber-pos/15 p-4 text-center text-sm font-medium text-[#8A5A00]">سجل الورديات الكامل وتصدير CSV متاحان في برو.</p>
+      </div>
+    )
+  }
   const diffTone = (d) => (d == null ? '' : d < 0 ? 'text-danger' : d > 0 ? 'text-[#8A5A00]' : 'text-brand')
 
   return (

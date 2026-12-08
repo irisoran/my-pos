@@ -5,6 +5,9 @@ import { useLoad, run, must } from '../../lib/admin'
 import { dateTime } from '../../lib/format'
 import { ROLE_LABELS, useSession } from '../../store/useSession'
 import Modal from '../../components/Modal'
+import UpgradeModal from '../../components/UpgradeModal'
+import { usePro } from '../../lib/plan'
+import { FREE_LIMITS } from '../../lib/config'
 import { Field, Toggle, Segmented, Loading, ErrorBox, Empty, Badge, Select } from '../../components/admin/ui'
 
 const PERMS = [
@@ -17,6 +20,8 @@ export default function Employees() {
   const me = useSession((s) => s.employee)
   const [tab, setTab] = useState('staff')
   const [edit, setEdit] = useState(null)
+  const [upgrade, setUpgrade] = useState(false)
+  const pro = usePro()
   const { data, loading, error, reload } = useLoad(async () => {
     const [employees, branches] = await Promise.all([
       supabase.from('employees').select('id,full_name,phone,role,branch_id,is_active').order('full_name').then(must),
@@ -57,12 +62,13 @@ export default function Employees() {
         </ul>
       )}
 
-      {edit && <EmployeeForm initial={edit} branches={data.branches} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload() }} />}
+      {upgrade && <UpgradeModal reason={`الباقة المجانية تسمح بكاشير واحد فقط (${FREE_LIMITS.cashiers}).`} onClose={() => setUpgrade(false)} />}
+      {edit && <EmployeeForm pro={pro} nonGM={data.employees.filter((x) => x.role !== 'general_manager' && x.is_active).length} onLimit={() => setUpgrade(true)} initial={edit} branches={data.branches} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload() }} />}
     </div>
   )
 }
 
-function EmployeeForm({ initial, branches, onClose, onSaved }) {
+function EmployeeForm({ initial, branches, onClose, onSaved, pro, nonGM, onLimit }) {
   const [f, setF] = useState(initial)
   const [busy, setBusy] = useState(false)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
@@ -73,6 +79,7 @@ function EmployeeForm({ initial, branches, onClose, onSaved }) {
     if (!f.full_name.trim()) return run(async () => { throw new Error('أدخل اسم الموظف') })
     if (needsBranch && !f.branch_id) return run(async () => { throw new Error('اختر الفرع') })
     if (isNew && !/^\d{4,6}$/.test(f.pin)) return run(async () => { throw new Error('PIN يجب أن يكون من 4 إلى 6 أرقام') })
+    if (isNew && needsBranch && !pro && nonGM >= FREE_LIMITS.cashiers) return onLimit()
     setBusy(true)
     const ok = await run(async () => {
       const branch = needsBranch ? f.branch_id : null

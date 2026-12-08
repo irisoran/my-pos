@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowRight, BarChart3, Package, Boxes, Users, Settings as Cog, Landmark, Truck, Wallet } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, BarChart3, Package, Boxes, Users, Settings as Cog, Landmark, Truck, Wallet, Crown } from 'lucide-react'
 import { useSession, ROLE_LABELS } from '../../store/useSession'
 import { useNav } from '../../store/useNav'
 import { useCatalog } from '../../store/useCatalog'
@@ -13,6 +13,9 @@ import Settings from './Settings'
 import CashShifts from './CashShifts'
 import Debts from './Debts'
 import Purchases from './Purchases'
+import Owner from './Owner'
+import { supabase } from '../../lib/supabase'
+import { OWNER_EMAIL } from '../../lib/config'
 
 // المدير العام: كل التبويبات — مدير الفرع: بدون الموظفين والإعدادات (والخادم يفرض ذلك أيضًا)
 const TABS = [
@@ -24,6 +27,7 @@ const TABS = [
   { key: 'purchases', label: 'الموردون والمشتريات', Icon: Truck, C: Purchases, gmOnly: false },
   { key: 'employees', label: 'الموظفون', Icon: Users, C: Employees, gmOnly: true },
   { key: 'settings', label: 'الإعدادات والفروع', Icon: Cog, C: Settings, gmOnly: true },
+  { key: 'owner', label: 'لوحة المالك', Icon: Crown, C: Owner, gmOnly: true, ownerOnly: true },
 ]
 
 export default function AdminApp() {
@@ -31,7 +35,9 @@ export default function AdminApp() {
   const go = useNav((s) => s.go)
   const isGM = employee.role === 'general_manager'
   const pro = useCatalog((s) => isProRow(s.settings))
-  const tabs = TABS.filter((t) => isGM || !t.gmOnly)
+  const [email, setEmail] = useState('')
+  useEffect(() => { supabase.auth.getSession().then(({ data }) => setEmail((data.session?.user.email || '').toLowerCase())) }, [])
+  const tabs = TABS.filter((t) => (isGM || !t.gmOnly) && (!t.ownerOnly || email === OWNER_EMAIL))
   const [tab, setTab] = useState('reports')
   const Current = (tabs.find((t) => t.key === tab) || tabs[0]).C
 

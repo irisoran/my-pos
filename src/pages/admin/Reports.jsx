@@ -6,6 +6,7 @@ import { downloadCSV } from '../../lib/csv'
 import { dateTime, money, num } from '../../lib/format'
 import { useSession } from '../../store/useSession'
 import { useCatalog } from '../../store/useCatalog'
+import { usePro } from '../../lib/plan'
 import Modal from '../../components/Modal'
 import { Segmented, Stat, Loading, ErrorBox, Empty, Select, Badge, Th, Td } from '../../components/admin/ui'
 
@@ -22,7 +23,8 @@ export default function Reports() {
   const [branch, setBranch] = useState(isGM ? '' : employee.branch_id)
   const [emp, setEmp] = useState('')
   const [group, setGroup] = useState('day')
-  const [lo, hi] = periodRange(period, from, to)
+  const pro = usePro()
+  const [lo, hi] = periodRange(pro ? period : 'today', from, to)
 
   const meta = useLoad(async () => {
     const [branches, employees] = await Promise.all([
@@ -35,8 +37,10 @@ export default function Reports() {
   return (
     <div className="mx-auto max-w-5xl">
       <Segmented className="mb-2" value={view} onChange={setView} options={[['summary', 'ملخص وتحليل'], ['sales', 'الفواتير']]} />
-      <Segmented className="mb-2" value={period} onChange={setPeriod} options={PERIODS} />
-      {period === 'custom' && (
+      {pro
+        ? <Segmented className="mb-2" value={period} onChange={setPeriod} options={PERIODS} />
+        : <p className="mb-2 rounded-xl bg-amber-pos/15 p-2 text-center text-xs font-bold text-[#8A5A00]">النسخة المجانية: مبيعات اليوم فقط — السجل الكامل في برو</p>}
+      {pro && period === 'custom' && (
         <div className="mb-2 grid grid-cols-2 gap-2">
           <input type="date" className="field" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
           <input type="date" className="field" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
