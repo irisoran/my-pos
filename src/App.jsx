@@ -11,6 +11,7 @@ import ChangePin from './pages/ChangePin'
 import Kitchen from './pages/Kitchen'
 import CustomerMenu from './pages/CustomerMenu'
 import { useKiosk } from './store/useKiosk'
+import AppBanners from './components/AppBanners'
 import { useNav } from './store/useNav'
 import Toaster from './components/Toaster'
 
@@ -50,7 +51,10 @@ function MainApp() {
 
   return (
     <>
-      <div className="h-full">{screen}</div>
+      <div className="flex h-full flex-col">
+        {ready && activated && !isKitchen && !kiosk && employee && <AppBanners />}
+        <div className="min-h-0 flex-1">{screen}</div>
+      </div>
       <Toaster />
     </>
   )
