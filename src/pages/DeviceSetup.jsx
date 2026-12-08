@@ -58,7 +58,7 @@ export default function DeviceSetup() {
         <input className="field" dir="ltr" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="كلمة المرور" value={f.password} onChange={(e) => set('password', e.target.value)} required />
         {mode === 'signup' && (
           <>
-            <p className="rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand-dark">سيُنشأ لك فرع رئيسي ومدير عام برمز PIN مؤقت <b>1234</b>، وسيُطلب منك تغييره عند أول دخول.</p>
+            <p className="rounded-xl bg-brand-soft p-3 text-xs leading-6 text-brand-dark">سيُنشأ لك فرع رئيسي ومدير عام برمز PIN مؤقت <b>1234</b>، وسيُطلب منك تغييره عند أول دخول. وتحصل على <b>تجربة برو مجانية لمدة 7 أيام</b> 🎁</p>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-1 h-4 w-4 accent-[#0F6B4F]" checked={f.agree} onChange={(e) => set('agree', e.target.checked)} />
               <span>أوافق على <a href="/privacy" target="_blank" rel="noreferrer" className="font-bold text-brand underline">سياسة الخصوصية</a></span>

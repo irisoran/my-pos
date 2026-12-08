@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard, Landmark, UtensilsCrossed, ChefHat } from 'lucide-react'
+import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard, Landmark, UtensilsCrossed, ChefHat, ReceiptText } from 'lucide-react'
 import { useCatalog } from '../store/useCatalog'
 import { useCart } from '../store/useCart'
 import { useSession, ROLE_LABELS } from '../store/useSession'
 import { useSync } from '../store/useSync'
 import { useNav } from '../store/useNav'
 import { useKiosk } from '../store/useKiosk'
+import { startKitchenSync } from '../store/useKitchen'
+import TicketsBar from '../components/TicketsBar'
+import HeaderMenu from '../components/HeaderMenu'
+import InvoicesModal from '../components/InvoicesModal'
 import { supabase } from '../lib/supabase'
 import { useTotals } from '../lib/useTotals'
 import { logoutEmployee } from '../lib/auth'
@@ -41,6 +45,7 @@ export default function POS() {
   const [paying, setPaying] = useState(false)
   const [printerOpen, setPrinterOpen] = useState(false)
   const [shiftOpen, setShiftOpen] = useState(false)
+  const [invoicesOpen, setInvoicesOpen] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
   const searchRef = useRef(null)
 
@@ -48,15 +53,8 @@ export default function POS() {
   useEffect(() => { loadShift(branch.id) }, [branch.id, lastSync])
   useEffect(() => { if (lastSync) load(branch.id) }, [lastSync]) // بعد رفع فواتير: حدّث المخزون من السيرفر
 
-  // تنبيه الكاشير عندما يصبح طلب المطبخ جاهزًا
-  useEffect(() => {
-    const ch = supabase.channel(`pos-kitchen-${branch.id}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'kitchen_orders', filter: `branch_id=eq.${branch.id}` }, (p) => {
-        if (p.new?.status === 'ready' && p.old?.status !== 'ready') { toast(`جاهز: ${p.new.ticket_name}`, 'success'); beep(988, 160) }
-      })
-      .subscribe()
-    return () => { supabase.removeChannel(ch) }
-  }, [branch.id])
+  // حالة المطبخ لحظيًا (ربط الطاولات بالطلبات الجاهزة + تنبيه عند الجاهزية)
+  useEffect(() => startKitchenSync(branch.id), [branch.id])
 
   const sellable = useMemo(() => products.filter((p) => p.is_sellable), [products])
   const byBarcode = useMemo(() => new Map(sellable.filter((p) => p.barcode).map((p) => [p.barcode, p])), [sellable])
@@ -104,13 +102,18 @@ export default function POS() {
           </div>
           <SyncBadge />
           <button onClick={() => load(branch.id)} aria-label="تحديث البيانات" className="rounded-lg p-2 active:bg-paper"><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
-          {canAdmin && <button onClick={() => go('admin')} aria-label="لوحة الإدارة" className="rounded-lg p-2 text-brand active:bg-paper"><LayoutDashboard size={20} /></button>}
-          <button onClick={enterKiosk} aria-label="وضع الزبون" title="وضع الزبون (منيو ذاتي)" className="rounded-lg p-2 active:bg-paper"><UtensilsCrossed size={20} /></button>
-          <a href="/kitchen" target="_blank" rel="noreferrer" aria-label="شاشة المطبخ" className="rounded-lg p-2 active:bg-paper"><ChefHat size={20} /></a>
-          <button onClick={() => setShiftOpen(true)} aria-label="الصندوق" className="rounded-lg p-2 active:bg-paper"><Landmark size={20} /></button>
-          <button onClick={() => setPrinterOpen(true)} aria-label="الطابعة" className="rounded-lg p-2 active:bg-paper"><Printer size={20} /></button>
+          <HeaderMenu items={[
+            canAdmin && { key: 'admin', label: 'لوحة الإدارة', Icon: LayoutDashboard, onClick: () => go('admin'), tone: 'text-brand' },
+            { key: 'shift', label: 'الصندوق اليومي', Icon: Landmark, onClick: () => setShiftOpen(true) },
+            { key: 'inv', label: 'سجل فواتير اليوم', Icon: ReceiptText, onClick: () => setInvoicesOpen(true) },
+            { key: 'kiosk', label: 'وضع الزبون (منيو ذاتي)', Icon: UtensilsCrossed, onClick: enterKiosk },
+            { key: 'kds', label: 'شاشة المطبخ', Icon: ChefHat, href: '/kitchen' },
+            { key: 'printer', label: 'إعدادات الطابعة', Icon: Printer, onClick: () => setPrinterOpen(true) },
+          ]} />
           <button onClick={doLogout} aria-label="خروج" className="rounded-lg p-2 text-danger active:bg-paper"><LogOut size={20} /></button>
         </header>
+
+        <TicketsBar onOpenCart={() => setCartOpen(true)} onCollect={() => setPaying(true)} />
 
         {fromCache && <p className="bg-amber-pos/20 px-3 py-1 text-center text-xs font-bold text-[#8A5A00]">تعمل على بيانات محفوظة — ستتحدّث عند عودة الاتصال</p>}
 
@@ -169,6 +172,7 @@ export default function POS() {
       {scanner && <BarcodeScanner onScan={onScan} onClose={() => setScanner(false)} />}
       {paying && <PaymentModal onClose={() => { setPaying(false); setCartOpen(false) }} />}
       {shiftOpen && <Modal wide title="الصندوق اليومي" onClose={() => setShiftOpen(false)}><ShiftPanel branchId={branch.id} /></Modal>}
+      {invoicesOpen && <InvoicesModal branch={branch} onClose={() => setInvoicesOpen(false)} />}
       {printerOpen && <PrinterSettings onClose={() => setPrinterOpen(false)} />}
     </div>
   )
