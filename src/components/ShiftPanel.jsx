@@ -5,6 +5,7 @@ import { useLoad, run, must } from '../lib/admin'
 import { ensureSynced } from '../lib/sync'
 import { useSync } from '../store/useSync'
 import { useShift } from '../store/useShift'
+import { usePro } from '../lib/plan'
 import { useSession } from '../store/useSession'
 import { useCatalog } from '../store/useCatalog'
 import { toast } from '../store/useToast'
@@ -20,6 +21,7 @@ export default function ShiftPanel({ branchId, onChanged }) {
   const cur = useCatalog((s) => s.settings.currency)
   const employee = useSession((s) => s.employee)
   const st = useShift()
+  const pro = usePro()
   const { data: shift, loading, error, reload } = useLoad(async () => {
     if (!branchId) return null
     return must(await supabase.from('cash_shifts').select('*').eq('branch_id', branchId).eq('status', 'open').maybeSingle())
@@ -93,16 +95,19 @@ export default function ShiftPanel({ branchId, onChanged }) {
       <div className="space-y-3 pb-2">
         <p className="flex items-center gap-2 text-lg font-bold text-brand"><CheckCircle2 /> تقرير الإغلاق (Z)</p>
         <div className="grid grid-cols-2 gap-2">
-          <Stat label="رصيد الافتتاح" value={money(report.opening_cash, cur)} />
-          <Stat label="مبيعات نقدية" value={money(report.cash_sales, cur)} />
-          <Stat label="مبيعات بطاقات/تحويل" value={money(report.card_sales, cur)} />
-          <Stat label="مبيعات آجلة" value={money(report.credit_sales, cur)} />
+          {pro && <>
+            <Stat label="رصيد الافتتاح" value={money(report.opening_cash, cur)} />
+            <Stat label="مبيعات نقدية" value={money(report.cash_sales, cur)} />
+            <Stat label="مبيعات بطاقات/تحويل" value={money(report.card_sales, cur)} />
+            <Stat label="مبيعات آجلة" value={money(report.credit_sales, cur)} />
+          </>}
           <Stat label="النقد المتوقع" value={money(report.expected_cash, cur)} />
           <Stat label="النقد المعدود" value={money(report.counted_cash, cur)} />
         </div>
         <div className={`rounded-2xl p-4 text-center text-lg font-bold ${d === 0 ? 'bg-brand-soft text-brand-dark' : d < 0 ? 'bg-danger/10 text-danger' : 'bg-amber-pos/20 text-[#8A5A00]'}`}>
           {d === 0 ? 'الصندوق مطابق ✓' : d < 0 ? `عجز: ${money(-d, cur)}` : `زيادة: ${money(d, cur)}`}
         </div>
+        {!pro && <p className="text-center text-xs text-ink-mute">تقرير Z مبسّط في النسخة المجانية — التفاصيل الكاملة في برو.</p>}
         <button className="btn-ghost w-full" onClick={() => setReport(null)}>تم</button>
       </div>
     )
@@ -132,12 +137,14 @@ export default function ShiftPanel({ branchId, onChanged }) {
       ) : (
         <>
           <div className="space-y-1 rounded-2xl bg-paper p-3 text-sm">
-            <Row l="رصيد الافتتاح" v={money(shift.opening_cash, cur)} />
-            <Row l="+ مبيعات نقدية" v={money(preview.cash, cur)} />
-            <Row l="+ دفعات مقدّمة على الآجل" v={money(preview.down, cur)} />
-            <Row l="+ تسديد ديون نقدًا" v={money(preview.debts, cur)} />
-            <Row l="مبيعات بطاقات/تحويل (خارج الدرج)" v={money(preview.cashless, cur)} mute />
-            <Row l="مبيعات آجلة" v={money(preview.credit, cur)} mute />
+            {pro && <>
+              <Row l="رصيد الافتتاح" v={money(shift.opening_cash, cur)} />
+              <Row l="+ مبيعات نقدية" v={money(preview.cash, cur)} />
+              <Row l="+ دفعات مقدّمة على الآجل" v={money(preview.down, cur)} />
+              <Row l="+ تسديد ديون نقدًا" v={money(preview.debts, cur)} />
+              <Row l="مبيعات بطاقات/تحويل (خارج الدرج)" v={money(preview.cashless, cur)} mute />
+              <Row l="مبيعات آجلة" v={money(preview.credit, cur)} mute />
+            </>}
             <div className="flex justify-between border-t border-line pt-2 text-base font-bold"><span>النقد المتوقع في الدرج</span><span>{money(preview.expected, cur)}</span></div>
           </div>
           <button className="btn-ghost w-full py-2" onClick={() => setUseCounter(!useCounter)}><Calculator size={18} /> {useCounter ? 'إدخال المبلغ يدويًا' : 'عدّ بالفئات'}</button>

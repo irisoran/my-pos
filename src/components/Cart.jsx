@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Minus, Plus, Trash2, User, X, Percent, ChevronDown, Utensils, ChefHat } from 'lucide-react'
+import { Minus, Plus, Trash2, User, X, Percent, ChevronDown, Utensils, ChefHat, PauseCircle } from 'lucide-react'
 import { useCart } from '../store/useCart'
 import { useCatalog } from '../store/useCatalog'
 import { useTotals } from '../lib/useTotals'
@@ -7,12 +7,13 @@ import { money, num } from '../lib/format'
 import DiscountModal from './DiscountModal'
 import CustomerPicker from './CustomerPicker'
 import TicketsModal from './TicketsModal'
+import HoldModal from './HoldModal'
 import { useSession } from '../store/useSession'
 import { sendTicketToKitchen } from '../lib/kitchen'
 import { toast } from '../store/useToast'
 
 export default function Cart({ onCheckout, onCollapse }) {
-  const { items, setQty, remove, clear, customer, setCustomer, discountType, discountValue, ticketName, sent, parked } = useCart()
+  const { items, setQty, remove, clear, customer, setCustomer, discountType, discountValue, ticketName, ticketId, sent, parked } = useCart()
   const branch = useSession((s) => s.branch)
   const currency = useCatalog((s) => s.settings.currency)
   const totals = useTotals()
@@ -20,13 +21,20 @@ export default function Cart({ onCheckout, onCollapse }) {
   const [customerOpen, setCustomerOpen] = useState(false)
   const [ticketsOpen, setTicketsOpen] = useState(false)
   const [sending, setSending] = useState(false)
+  const [holdOpen, setHoldOpen] = useState(false)
   const unsent = items.map((i) => ({ product: i.product, quantity: i.quantity - (sent[i.product.id] || 0) })).filter((i) => i.quantity > 0)
+
+  const hold = () => {
+    if (!ticketName.trim()) return setHoldOpen(true)
+    useCart.getState().newTicket('')
+    onCollapse?.()
+  }
 
   const sendKitchen = async () => {
     if (!ticketName.trim()) { toast('سمِّ الطلب أولًا (طاولة أو اسم الزبون)', 'error'); setTicketsOpen(true); return }
     setSending(true)
     try {
-      await sendTicketToKitchen({ branchId: branch.id, ticketName, items: unsent })
+      await sendTicketToKitchen({ branchId: branch.id, ticketName, ticketId, items: unsent })
       useCart.getState().markSent()
       toast('أُرسل للمطبخ ✓', 'success')
     } catch (e) { toast(e.message, 'error') }
@@ -88,12 +96,18 @@ export default function Cart({ onCheckout, onCollapse }) {
         {totals.discount > 0 && <div className="flex justify-between text-danger"><span>الخصم</span><span>- {money(totals.discount, currency)}</span></div>}
         {totals.tax > 0 && <div className="flex justify-between"><span className="text-ink-soft">الضريبة</span><span>{money(totals.tax, currency)}</span></div>}
         <div className="flex justify-between pb-2 text-xl font-bold"><span>الإجمالي</span><span>{money(totals.total, currency)}</span></div>
-        {unsent.length > 0 && <button className="btn-ghost mb-2 w-full" disabled={sending} onClick={sendKitchen}><ChefHat size={18} /> {sending ? '…' : `إرسال للمطبخ (${unsent.reduce((n, i) => n + i.quantity, 0)})`}</button>}
+        {items.length > 0 && (
+          <div className="mb-2 flex gap-2">
+            <button className="btn-ghost flex-1" onClick={hold}><PauseCircle size={18} /> تعليق</button>
+            {unsent.length > 0 && <button className="btn-ghost flex-1" disabled={sending} onClick={sendKitchen}><ChefHat size={18} /> {sending ? '…' : `للمطبخ (${unsent.reduce((n, i) => n + i.quantity, 0)})`}</button>}
+          </div>
+        )}
         <button className="btn-primary w-full py-4 text-lg" disabled={items.length === 0} onClick={onCheckout}>دفع {items.length > 0 && money(totals.total, currency)}</button>
       </div>
 
       {discountOpen && <DiscountModal currency={currency} onClose={() => setDiscountOpen(false)} />}
-      {ticketsOpen && <TicketsModal onClose={() => setTicketsOpen(false)} />}
+      {ticketsOpen && <TicketsModal onClose={() => setTicketsOpen(false)} onCollect={onCheckout} />}
+      {holdOpen && <HoldModal onClose={() => setHoldOpen(false)} onHeld={() => onCollapse?.()} />}
       {customerOpen && <CustomerPicker onClose={() => setCustomerOpen(false)} />}
     </div>
   )

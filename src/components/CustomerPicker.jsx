@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Search, UserPlus, Star } from 'lucide-react'
 import Modal from './Modal'
+import UpgradeModal from './UpgradeModal'
+import { usePro } from '../lib/plan'
+import { FREE_LIMITS } from '../lib/config'
 import { supabase } from '../lib/supabase'
 import { useCatalog } from '../store/useCatalog'
 import { useCart } from '../store/useCart'
@@ -16,6 +19,8 @@ export default function CustomerPicker({ onClose }) {
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({ name: '', phone: '' })
   const [busy, setBusy] = useState(false)
+  const [upgrade, setUpgrade] = useState(false)
+  const pro = usePro()
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -25,6 +30,7 @@ export default function CustomerPicker({ onClose }) {
   const choose = (c) => { setCustomer(c); onClose() }
 
   const create = async () => {
+    if (!pro && customers.length >= FREE_LIMITS.customers) return setUpgrade(true)
     if (!navigator.onLine) return toast('إضافة عميل جديد تحتاج اتصالًا بالإنترنت', 'error')
     if (!form.name.trim()) return toast('أدخل اسم العميل', 'error')
     setBusy(true)
@@ -72,6 +78,7 @@ export default function CustomerPicker({ onClose }) {
           </ul>
         </>
       )}
+      {upgrade && <UpgradeModal reason={`الباقة المجانية تسمح بـ ${FREE_LIMITS.customers} زبونًا فقط.`} onClose={() => setUpgrade(false)} />}
     </Modal>
   )
 }
