@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard, Landmark, UtensilsCrossed, ChefHat, ReceiptText } from 'lucide-react'
+import { Search, ScanBarcode, X, Printer, RefreshCw, LogOut, ShoppingCart, LayoutDashboard, Landmark, UtensilsCrossed, ChefHat, ReceiptText, Coins, Wallet } from 'lucide-react'
 import { useCatalog } from '../store/useCatalog'
 import { useCart } from '../store/useCart'
 import { useSession, ROLE_LABELS } from '../store/useSession'
@@ -10,10 +10,12 @@ import { startKitchenSync } from '../store/useKitchen'
 import TicketsBar from '../components/TicketsBar'
 import HeaderMenu from '../components/HeaderMenu'
 import InvoicesModal from '../components/InvoicesModal'
+import ExpensesPanel from '../components/ExpensesPanel'
+import Debts from './admin/Debts'
 import { supabase } from '../lib/supabase'
 import { useTotals } from '../lib/useTotals'
 import { logoutEmployee } from '../lib/auth'
-import { beep } from '../lib/beep'
+import { beep, beepScan, beepWarn, beepError } from '../lib/beep'
 import { money } from '../lib/format'
 import { toast } from '../store/useToast'
 import SyncBadge from '../components/SyncBadge'
@@ -46,6 +48,8 @@ export default function POS() {
   const [printerOpen, setPrinterOpen] = useState(false)
   const [shiftOpen, setShiftOpen] = useState(false)
   const [invoicesOpen, setInvoicesOpen] = useState(false)
+  const [expensesOpen, setExpensesOpen] = useState(false)
+  const [debtsOpen, setDebtsOpen] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
   const searchRef = useRef(null)
 
@@ -75,19 +79,28 @@ export default function POS() {
     return inventory[p.id]?.quantity ?? 0
   }
 
-  const addProduct = (p) => { add(p); beep() }
+  // تنبيه صوتي: مسح ناجح = نقرة حادّة، نفاد المخزون = نغمتان، غير موجود = صوت غليظ
+  const addProduct = (p, scanned = false) => {
+    const st = stockOf(p)
+    add(p)
+    if (st !== null && st <= 0) { beepWarn(); toast(`نفد المخزون: ${p.name} (أُضيف رغم ذلك)`, 'error') }
+    else if (scanned) beepScan()
+    else beep(900, 40)
+  }
 
   const onScan = (code) => {
     const p = byBarcode.get(code.trim())
-    if (p) { addProduct(p); toast(`أُضيف: ${p.name}`, 'success') }
-    else { beep(300, 200); toast(`باركود غير معروف: ${code}`, 'error') }
+    if (p) { addProduct(p, true); toast(`أُضيف: ${p.name}`, 'success') }
+    else { beepError(); toast(`المنتج غير موجود: ${code}`, 'error') }
   }
 
   const onSearchKey = (e) => {
     if (e.key !== 'Enter') return
-    const p = byBarcode.get(q.trim())
-    if (p) { addProduct(p); setQ('') } // قارئ باركود USB/بلوتوث يعمل كلوحة مفاتيح
+    const code = q.trim()
+    const p = byBarcode.get(code)
+    if (p) { addProduct(p, true); setQ('') } // قارئ باركود USB/بلوتوث يعمل كلوحة مفاتيح
     else if (visible.length === 1) { addProduct(visible[0]); setQ('') }
+    else if (/^\d{6,}$/.test(code)) { beepError(); toast(`المنتج غير موجود: ${code}`, 'error'); setQ('') }
   }
 
   const doLogout = async () => { await logoutEmployee(employee.id); logout() }
@@ -105,7 +118,9 @@ export default function POS() {
           <HeaderMenu items={[
             canAdmin && { key: 'admin', label: 'لوحة الإدارة', Icon: LayoutDashboard, onClick: () => go('admin'), tone: 'text-brand' },
             { key: 'shift', label: 'الصندوق اليومي', Icon: Landmark, onClick: () => setShiftOpen(true) },
-            { key: 'inv', label: 'سجل فواتير اليوم', Icon: ReceiptText, onClick: () => setInvoicesOpen(true) },
+            { key: 'inv', label: 'سجل الفواتير والاسترداد', Icon: ReceiptText, onClick: () => setInvoicesOpen(true) },
+            { key: 'exp', label: 'المصاريف اليومية', Icon: Coins, onClick: () => setExpensesOpen(true) },
+            { key: 'debts', label: 'دفتر الكريدي', Icon: Wallet, onClick: () => setDebtsOpen(true) },
             { key: 'kiosk', label: 'وضع الزبون (منيو ذاتي)', Icon: UtensilsCrossed, onClick: enterKiosk },
             { key: 'kds', label: 'شاشة المطبخ', Icon: ChefHat, href: '/kitchen' },
             { key: 'printer', label: 'إعدادات الطابعة', Icon: Printer, onClick: () => setPrinterOpen(true) },
@@ -172,6 +187,8 @@ export default function POS() {
       {scanner && <BarcodeScanner onScan={onScan} onClose={() => setScanner(false)} />}
       {paying && <PaymentModal onClose={() => { setPaying(false); setCartOpen(false) }} />}
       {shiftOpen && <Modal wide title="الصندوق اليومي" onClose={() => setShiftOpen(false)}><ShiftPanel branchId={branch.id} /></Modal>}
+      {expensesOpen && <Modal wide title="المصاريف اليومية" onClose={() => setExpensesOpen(false)}><ExpensesPanel branchId={branch.id} /></Modal>}
+      {debtsOpen && <Modal wide title="دفتر الكريدي" onClose={() => setDebtsOpen(false)}><Debts /></Modal>}
       {invoicesOpen && <InvoicesModal branch={branch} onClose={() => setInvoicesOpen(false)} />}
       {printerOpen && <PrinterSettings onClose={() => setPrinterOpen(false)} />}
     </div>
