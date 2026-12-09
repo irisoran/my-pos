@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Landmark, Lock, Unlock, CheckCircle2, Calculator, CloudOff } from 'lucide-react'
-import { supabase, fetchAll } from '../lib/supabase'
+import { supabase } from '../lib/supabase'
 import { useLoad, run, must } from '../lib/admin'
 import { ensureSynced } from '../lib/sync'
 import { useSync } from '../store/useSync'
@@ -10,7 +10,6 @@ import { useSession } from '../store/useSession'
 import { useCatalog } from '../store/useCatalog'
 import { toast } from '../store/useToast'
 import { dateTime, money } from '../lib/format'
-import { isCashless } from '../lib/payments'
 import CashCounter from './CashCounter'
 import { Field, Loading, ErrorBox, Stat } from './admin/ui'
 
@@ -50,17 +49,8 @@ export default function ShiftPanel({ branchId, onChanged }) {
     try {
       await ensureSynced()
       await useSync.getState().refreshPending()
-      const [sales, pays] = await Promise.all([
-        fetchAll(() => supabase.from('sales').select('payment_method,total,amount_paid').eq('branch_id', branchId).eq('status', 'completed').gte('created_at', shift.opened_at)),
-        fetchAll(() => supabase.from('customer_payments').select('amount').eq('branch_id', branchId).eq('method', 'cash').gte('created_at', shift.opened_at)),
-      ])
-      const sum = (rows, f) => rows.reduce((a, r) => a + Number(f(r)), 0)
-      const cash = sum(sales.filter((s) => s.payment_method === 'cash'), (s) => s.total)
-      const cashless = sum(sales.filter((s) => isCashless(s.payment_method)), (s) => s.total)
-      const credit = sum(sales.filter((s) => s.payment_method === 'credit'), (s) => s.total)
-      const down = sum(sales.filter((s) => s.payment_method === 'credit'), (s) => s.amount_paid)
-      const debts = sum(pays, (p) => p.amount)
-      setPreview({ cash, cashless, credit, down, debts, expected: Number(shift.opening_cash) + cash + down + debts })
+      // الحساب كله في الخادم: افتتاح + نقد + دفعات − مرتجعات نقدية − مصاريف الصندوق
+      setPreview(must(await supabase.rpc('shift_preview', { p_shift: shift.id })))
     } catch (e) {
       toast(e.message || 'تعذّر تجهيز الإغلاق', 'error')
     } finally { setBusy(false) }
@@ -98,6 +88,8 @@ export default function ShiftPanel({ branchId, onChanged }) {
           {pro && <>
             <Stat label="رصيد الافتتاح" value={money(report.opening_cash, cur)} />
             <Stat label="مبيعات نقدية" value={money(report.cash_sales, cur)} />
+            <Stat label="مرتجعات نقدية" value={money(report.refunds_total, cur)} />
+            <Stat label="مصاريف الصندوق" value={money(report.expenses_total, cur)} />
             <Stat label="مبيعات بطاقات/تحويل" value={money(report.card_sales, cur)} />
             <Stat label="مبيعات آجلة" value={money(report.credit_sales, cur)} />
           </>}
@@ -107,6 +99,12 @@ export default function ShiftPanel({ branchId, onChanged }) {
         <div className={`rounded-2xl p-4 text-center text-lg font-bold ${d === 0 ? 'bg-brand-soft text-brand-dark' : d < 0 ? 'bg-danger/10 text-danger' : 'bg-amber-pos/20 text-[#8A5A00]'}`}>
           {d === 0 ? 'الصندوق مطابق ✓' : d < 0 ? `عجز: ${money(-d, cur)}` : `زيادة: ${money(d, cur)}`}
         </div>
+        {pro && report.returns_log?.length > 0 && (
+          <div className="rounded-xl bg-paper p-3 text-xs">
+            <p className="mb-1 font-bold">المرتجعات ومن نفّذها</p>
+            {report.returns_log.map((r, i) => <p key={i} className="flex justify-between"><span>#{r.invoice} · {r.by || '—'}{r.manager ? ' (مدير)' : ' (برمز الاسترداد)'}</span><span>{money(r.amount, cur)}</span></p>)}
+          </div>
+        )}
         {!pro && <p className="text-center text-xs text-ink-mute">تقرير Z مبسّط في النسخة المجانية — التفاصيل الكاملة في برو.</p>}
         <button className="btn-ghost w-full" onClick={() => setReport(null)}>تم</button>
       </div>
@@ -138,12 +136,20 @@ export default function ShiftPanel({ branchId, onChanged }) {
         <>
           <div className="space-y-1 rounded-2xl bg-paper p-3 text-sm">
             {pro && <>
-              <Row l="رصيد الافتتاح" v={money(shift.opening_cash, cur)} />
+              <Row l="رصيد الافتتاح" v={money(preview.opening, cur)} />
               <Row l="+ مبيعات نقدية" v={money(preview.cash, cur)} />
               <Row l="+ دفعات مقدّمة على الآجل" v={money(preview.down, cur)} />
               <Row l="+ تسديد ديون نقدًا" v={money(preview.debts, cur)} />
-              <Row l="مبيعات بطاقات/تحويل (خارج الدرج)" v={money(preview.cashless, cur)} mute />
+              <Row l="− مرتجعات نقدية" v={money(preview.refunds, cur)} />
+              <Row l="− مصاريف من الصندوق" v={money(preview.expenses, cur)} />
+              <Row l="مبيعات بطاقات/تحويل (خارج الدرج)" v={money(preview.card, cur)} mute />
               <Row l="مبيعات آجلة" v={money(preview.credit, cur)} mute />
+              {preview.returns?.length > 0 && (
+                <div className="mt-1 rounded-lg bg-white p-2 text-xs">
+                  <p className="mb-1 font-bold">المرتجعات ومن نفّذها</p>
+                  {preview.returns.map((r, i) => <p key={i} className="flex justify-between"><span>#{r.invoice} · {r.by || '—'}{r.manager ? ' (مدير)' : ' (برمز الاسترداد)'}</span><span>{money(r.amount, cur)}</span></p>)}
+                </div>
+              )}
             </>}
             <div className="flex justify-between border-t border-line pt-2 text-base font-bold"><span>النقد المتوقع في الدرج</span><span>{money(preview.expected, cur)}</span></div>
           </div>
