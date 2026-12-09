@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, BarChart3, Package, Boxes, Users, Settings as Cog, Landmark, Truck, Wallet, Crown } from 'lucide-react'
+import { ArrowRight, BarChart3, Package, Boxes, Users, Settings as Cog, Landmark, Truck, Wallet, Crown, Coins, ShieldCheck } from 'lucide-react'
 import { useSession, ROLE_LABELS } from '../../store/useSession'
 import { useNav } from '../../store/useNav'
 import { useCatalog } from '../../store/useCatalog'
@@ -14,6 +14,8 @@ import CashShifts from './CashShifts'
 import Debts from './Debts'
 import Purchases from './Purchases'
 import Owner from './Owner'
+import Expenses from './Expenses'
+import RefundPin from './RefundPin'
 import { supabase } from '../../lib/supabase'
 import { OWNER_EMAIL } from '../../lib/config'
 
@@ -21,10 +23,12 @@ import { OWNER_EMAIL } from '../../lib/config'
 const TABS = [
   { key: 'reports', label: 'التقارير', Icon: BarChart3, C: Reports, gmOnly: false },
   { key: 'cash', label: 'الصندوق (Z)', Icon: Landmark, C: CashShifts, gmOnly: false },
-  { key: 'debts', label: 'الديون', Icon: Wallet, C: Debts, gmOnly: false },
+  { key: 'expenses', label: 'المصاريف', Icon: Coins, C: Expenses, gmOnly: false },
+  { key: 'debts', label: 'دفتر الكريدي', Icon: Wallet, C: Debts, gmOnly: false },
   { key: 'products', label: 'المنتجات', Icon: Package, C: Products, gmOnly: false },
   { key: 'inventory', label: 'المخزون', Icon: Boxes, C: Inventory, gmOnly: false },
   { key: 'purchases', label: 'الموردون والمشتريات', Icon: Truck, C: Purchases, gmOnly: false },
+  { key: 'refundpin', label: 'رمز الاسترداد', Icon: ShieldCheck, C: RefundPin, gmOnly: false },
   { key: 'employees', label: 'الموظفون', Icon: Users, C: Employees, gmOnly: true },
   { key: 'settings', label: 'الإعدادات والفروع', Icon: Cog, C: Settings, gmOnly: true },
   { key: 'owner', label: 'لوحة المالك', Icon: Crown, C: Owner, gmOnly: true, ownerOnly: true },

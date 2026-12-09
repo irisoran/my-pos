@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { Plus, Search, Tags, ScanBarcode, Trash2, FlaskConical, Camera, ImagePlus, Image as ImageIcon } from 'lucide-react'
+import { Plus, Search, Tags, ScanBarcode, Trash2, FlaskConical, Camera, ImagePlus, Image as ImageIcon, Printer } from 'lucide-react'
 import { supabase, fetchAll } from '../../lib/supabase'
 import { useLoad, run, must } from '../../lib/admin'
 import { money, num } from '../../lib/format'
@@ -7,28 +7,31 @@ import { compressImage, uploadProductImage, removeImageByUrl } from '../../lib/i
 import { toast } from '../../store/useToast'
 import Modal from '../../components/Modal'
 import UpgradeModal from '../../components/UpgradeModal'
+import LabelsModal from '../../components/admin/LabelsModal'
 import { atLimit, isProRow } from '../../lib/plan'
 import { FREE_LIMITS } from '../../lib/config'
 import BarcodeScanner from '../../components/BarcodeScanner'
 import { Field, Toggle, Segmented, Loading, ErrorBox, Empty, Badge, Select } from '../../components/admin/ui'
 
-const blank = { name: '', barcode: '', price: '', cost: '', category_id: '', unit: 'قطعة', is_composite: false, is_sellable: true, track_stock: true, is_active: true }
+const blank = { name: '', barcode: '', supplier_id: '', price: '', cost: '', category_id: '', unit: 'قطعة', is_composite: false, is_sellable: true, track_stock: true, is_active: true }
 
 export default function Products() {
   const { data, loading, error, reload } = useLoad(async () => {
-    const [products, categories, recipes] = await Promise.all([
+    const [products, categories, recipes, suppliers] = await Promise.all([
       fetchAll(() => supabase.from('products').select('*').order('name')),
       supabase.from('categories').select('*').order('sort_order').order('name').then(must),
       fetchAll(() => supabase.from('recipes').select('*')),
+      supabase.from('suppliers').select('id,name').eq('is_active', true).order('name').then(must),
     ])
     const plan = await supabase.from('settings').select('plan,plan_expires_at').eq('id', 1).single().then(must)
-    return { products, categories, recipes, plan }
+    return { products, categories, recipes, suppliers, plan }
   })
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('all')
   const [edit, setEdit] = useState(null)
   const [cats, setCats] = useState(false)
   const [upgrade, setUpgrade] = useState(false)
+  const [labels, setLabels] = useState(false)
 
   const list = useMemo(() => {
     if (!data) return []
@@ -53,6 +56,7 @@ export default function Products() {
           <Search size={18} className="absolute start-3 top-1/2 -translate-y-1/2 text-ink-mute" />
           <input className="field ps-10" placeholder="بحث بالاسم أو الباركود" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <button className="btn-ghost px-3" onClick={() => setLabels(true)} aria-label="ملصقات الباركود"><Printer size={20} /></button>
         <button className="btn-ghost px-3" onClick={() => setCats(true)} aria-label="الفئات"><Tags size={20} /></button>
         <button className="btn-primary px-4" onClick={() => (atLimit(data.plan, 'products', data.products.length) ? setUpgrade(true) : setEdit({ ...blank }))}><Plus size={20} /> منتج</button>
       </div>
@@ -66,7 +70,7 @@ export default function Products() {
           const margin = p.price > 0 ? Math.round(((p.price - p.cost) / p.price) * 100) : null
           return (
             <li key={p.id}>
-              <button onClick={() => setEdit({ ...p, barcode: p.barcode || '', category_id: p.category_id || '', price: String(p.price), cost: String(p.cost) })} className="flex w-full items-center gap-3 px-4 py-3 text-start active:bg-paper">
+              <button onClick={() => setEdit({ ...p, barcode: p.barcode || '', supplier_id: p.supplier_id || '', category_id: p.category_id || '', price: String(p.price), cost: String(p.cost) })} className="flex w-full items-center gap-3 px-4 py-3 text-start active:bg-paper">
                 {p.image_url
                   ? <img src={p.image_url} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-xl border border-line object-cover" />
                   : <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ background: c?.color || '#DCE3DE' }} />}
@@ -92,6 +96,7 @@ export default function Products() {
 
       {edit && <ProductForm initial={edit} data={data} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload() }} />}
       {upgrade && <UpgradeModal reason={`وصلت إلى ${FREE_LIMITS.products} منتجًا وهو حد الباقة المجانية.`} onClose={() => setUpgrade(false)} />}
+      {labels && <LabelsModal products={data.products} onClose={() => setLabels(false)} onChanged={reload} />}
       {cats && <CategoriesModal categories={data.categories} onClose={() => setCats(false)} onChanged={reload} />}
     </div>
   )
@@ -116,7 +121,7 @@ function ProductForm({ initial, data, onClose, onSaved }) {
       const row = {
         name: f.name.trim(), barcode: f.barcode.trim() || null, unit: f.unit.trim() || 'قطعة',
         price: Number(f.price) || 0, cost: f.is_composite ? Math.round(recipeCost * 100) / 100 : Number(f.cost) || 0,
-        category_id: f.category_id || null, is_composite: f.is_composite, is_sellable: f.is_sellable,
+        category_id: f.category_id || null, supplier_id: f.supplier_id || null, is_composite: f.is_composite, is_sellable: f.is_sellable,
         track_stock: f.track_stock, is_active: f.is_active,
       }
       row.image_url = f.image_url || null
@@ -160,6 +165,14 @@ function ProductForm({ initial, data, onClose, onSaved }) {
           </Field>
           <Field label="الوحدة"><input className="field" value={f.unit} onChange={(e) => set('unit', e.target.value)} /></Field>
         </div>
+        {!f.is_composite && (
+          <Field label="المورد الافتراضي (لقائمة النواقص)">
+            <Select value={f.supplier_id || ''} onChange={(v) => set('supplier_id', v)}>
+              <option value="">— بدون —</option>
+              {data.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </Field>
+        )}
         <Toggle label="منتج مركّب (وصفة)" hint="يخصم مكوّناته من المخزون عند كل بيع" checked={f.is_composite} onChange={(v) => set('is_composite', v)} />
         {f.is_composite && (
           <div className="space-y-2 rounded-2xl border border-line bg-paper p-3">

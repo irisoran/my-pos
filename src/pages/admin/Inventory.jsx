@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search, ArrowLeftRight, Download } from 'lucide-react'
+import { Search, ArrowLeftRight, Download, MessageCircle, Copy } from 'lucide-react'
 import { supabase, fetchAll } from '../../lib/supabase'
 import { useLoad, run, must, TYPE_LABELS } from '../../lib/admin'
 import { useSession } from '../../store/useSession'
 import { downloadCSV } from '../../lib/csv'
+import { openWhatsApp } from '../../lib/whatsapp'
+import { useCatalog } from '../../store/useCatalog'
+import { toast } from '../../store/useToast'
 import { dateTime, money, num } from '../../lib/format'
 import Modal from '../../components/Modal'
 import { Field, Segmented, Loading, ErrorBox, Empty, Badge, Select, Stat, Th, Td } from '../../components/admin/ui'
@@ -17,7 +20,7 @@ export default function Inventory() {
   const base = useLoad(async () => {
     const [branches, products] = await Promise.all([
       supabase.from('branches').select('id,name').eq('is_active', true).order('name').then(must),
-      fetchAll(() => supabase.from('products').select('id,name,barcode,unit,cost,price,is_composite,track_stock,is_active').order('name')),
+      fetchAll(() => supabase.from('products').select('id,name,barcode,unit,cost,price,is_composite,track_stock,is_active,supplier_id').order('name')),
     ])
     return { branches, products }
   })
@@ -41,11 +44,12 @@ export default function Inventory() {
         {isGM
           ? <Select className="sm:max-w-xs" value={branchId} onChange={setBranchId}><option value="">كل الفروع</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
           : <p className="rounded-xl bg-white px-4 py-3 font-bold">{branches.find((b) => b.id === branchId)?.name}</p>}
-        <Segmented className="flex-1" value={tab} onChange={setTab} options={[['stock', 'المخزون'], ['transfer', 'التحويل'], ['stocktake', 'الجرد'], ['valuation', 'التقييم'], ['log', 'السجل']]} />
+        <Segmented className="flex-1" value={tab} onChange={setTab} options={[['stock', 'المخزون'], ['transfer', 'التحويل'], ['shop', 'النواقص'], ['stocktake', 'الجرد'], ['valuation', 'التقييم'], ['log', 'السجل']]} />
       </div>
-      {!branchId && ['stock', 'transfer', 'stocktake'].includes(tab) && <Empty>اختر فرعًا محددًا</Empty>}
+      {!branchId && ['stock', 'transfer', 'stocktake', 'shop'].includes(tab) && <Empty>اختر فرعًا محددًا</Empty>}
       {branchId && tab === 'stock' && <StockTab {...props} />}
       {branchId && tab === 'transfer' && <TransferTab {...props} />}
+      {branchId && tab === 'shop' && <ShopTab {...props} />}
       {branchId && tab === 'stocktake' && <StocktakeTab {...props} />}
       {tab === 'valuation' && <ValuationTab branchId={branchId} />}
       {tab === 'log' && <LogTab branchId={branchId} />}
@@ -231,5 +235,63 @@ function LogTab({ branchId }) {
       ))}
       {data.length === 0 && <li><Empty>لا توجد حركات</Empty></li>}
     </ul>
+  )
+}
+
+/** قائمة النواقص الذكية: كل منتج وصل أو نزل عن حد التنبيه، مجمّعة حسب المورد، وجاهزة للإرسال عبر واتساب */
+function ShopTab({ branchId, branches, products, stock }) {
+  const store = useCatalog((s) => s.settings.store_name)
+  const suppliers = useLoad(async () => must(await supabase.from('suppliers').select('id,name,phone').order('name')))
+  const [qty, setQty] = useState({})
+
+  const low = useMemo(() => products.filter((p) => stock[p.id] && stock[p.id].q <= stock[p.id].low)
+    .map((p) => ({ ...p, q: stock[p.id].q, min: stock[p.id].low, need: Math.max(Math.ceil(stock[p.id].low * 2 - stock[p.id].q), 1) })), [products, stock])
+  const groups = useMemo(() => {
+    const m = new Map()
+    for (const p of low) {
+      const key = p.supplier_id || 'none'
+      if (!m.has(key)) m.set(key, { key, sup: (suppliers.data || []).find((x) => x.id === p.supplier_id) || null, items: [] })
+      m.get(key).items.push(p)
+    }
+    return [...m.values()].sort((a, b) => (a.sup ? 0 : 1) - (b.sup ? 0 : 1))
+  }, [low, suppliers.data])
+
+  const amount = (p) => (qty[p.id] ?? p.need)
+  const text = (g) => {
+    const lines = g.items.filter((p) => Number(amount(p)) > 0).map((p) => `• ${p.name} × ${num(amount(p))} ${p.unit}`)
+    return [`السلام عليكم ${g.sup ? g.sup.name : ''} 👋`, `طلبية جديدة لمتجر *${store}* (${branches.find((b) => b.id === branchId)?.name || ''}):`, ...lines, 'نرجو تأكيد التوفر والسعر. شكرًا 🙏'].join('\n')
+  }
+  const send = (g) => {
+    if (g.sup?.phone && openWhatsApp(g.sup.phone, text(g))) return
+    window.open(`https://wa.me/?text=${encodeURIComponent(text(g))}`, '_blank', 'noopener') // يختار المستخدم جهة الاتصال
+  }
+  const copy = async (g) => { try { await navigator.clipboard.writeText(text(g)); toast('تم النسخ ✓', 'success') } catch { toast('تعذّر النسخ', 'error') } }
+
+  if (suppliers.loading && !suppliers.data) return <Loading />
+  if (!low.length) return <Empty>لا نواقص حاليًا 🎉 كل المنتجات فوق حد التنبيه</Empty>
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-ink-soft">{low.length} منتجًا وصل أو نزل عن حد التنبيه. عدّل الكميات ثم أرسل لكل مورد طلبيته.</p>
+      {groups.map((g) => (
+        <section key={g.key} className="overflow-hidden rounded-2xl border border-line bg-white">
+          <header className="flex items-center justify-between gap-2 bg-paper px-4 py-2.5">
+            <p className="font-bold">{g.sup ? g.sup.name : 'بدون مورد محدد'}</p>
+            <span className="flex gap-1.5">
+              <button className="rounded-lg bg-white p-2" onClick={() => copy(g)} aria-label="نسخ"><Copy size={16} /></button>
+              <button className="btn w-auto bg-[#25D366] px-3 py-1.5 text-sm text-white" onClick={() => send(g)}><MessageCircle size={16} /> إرسال الطلبية</button>
+            </span>
+          </header>
+          <ul className="divide-y divide-line">
+            {g.items.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 px-4 py-2.5">
+                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{p.name}</span><span className="text-xs text-ink-soft">المتوفر {num(p.q)} · الحد {num(p.min)} {p.unit}</span></span>
+                <input inputMode="decimal" className="field w-20 py-2 text-center font-bold" value={amount(p)} onChange={(e) => setQty({ ...qty, [p.id]: e.target.value.replace(/[^\d.]/g, '') })} aria-label="الكمية المطلوبة" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-xs text-ink-mute">الكمية المقترحة = ضعف حد التنبيه ناقص المتوفر. عيّن المورد الافتراضي لكل منتج من نافذة المنتج ليُجمَّع تلقائيًا، وأضف رقم هاتف المورد من «الموردون».</p>
+    </div>
   )
 }

@@ -71,8 +71,8 @@ export default function CashShifts() {
       {list.data && (
         <>
           <button className="btn-ghost mb-3 w-full" disabled={!list.data.length} onClick={() => downloadCSV('z-reports.csv',
-            ['الفرع', 'الفتح', 'الإغلاق', 'الكاشير', 'الافتتاح', 'نقدي', 'بطاقات/تحويل', 'آجل', 'المتوقع', 'المعدود', 'الفرق'],
-            list.data.map((s) => [m?.br[s.branch_id], dateTime(s.opened_at), s.closed_at ? dateTime(s.closed_at) : '', m?.emp[s.opened_by] || '', s.opening_cash, s.cash_sales, s.card_sales, s.credit_sales, s.expected_cash ?? '', s.counted_cash ?? '', s.difference ?? '']))}>
+            ['الفرع', 'الفتح', 'الإغلاق', 'الكاشير', 'الافتتاح', 'نقدي', 'بطاقات/تحويل', 'آجل', 'مرتجعات', 'مصاريف', 'المتوقع', 'المعدود', 'الفرق'],
+            list.data.map((s) => [m?.br[s.branch_id], dateTime(s.opened_at), s.closed_at ? dateTime(s.closed_at) : '', m?.emp[s.opened_by] || '', s.opening_cash, s.cash_sales, s.card_sales, s.credit_sales, s.refunds_total, s.expenses_total, s.expected_cash ?? '', s.counted_cash ?? '', s.difference ?? '']))}>
             <Download size={18} /> تصدير CSV
           </button>
           <div className="overflow-x-auto rounded-2xl border border-line bg-white">
