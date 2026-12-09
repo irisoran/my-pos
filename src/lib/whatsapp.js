@@ -36,3 +36,15 @@ export function receiptText(r) {
 export function debtText({ store, name, balance, currency = 'دج' }) {
   return `السلام عليكم ${name} 👋\nنذكّركم بأن رصيدكم المستحق لدى *${store}* هو *${money(balance, currency)}*.\nنرجو التسديد في أقرب فرصة. شكرًا لتعاملكم 🙏`
 }
+
+/** ملخص قصير للفاتورة (سطر واحد تقريبًا) */
+export function receiptSummaryText(r) {
+  const cur = r.currency || 'دج'
+  return `🧾 *${r.store}* — فاتورة ${r.ref}\n${r.items.length} صنف · *الإجمالي: ${money(r.total, cur)}*\nالدفع: ${PAY_LABELS[r.method] || r.method}\nشكرًا لثقتكم 🙏`
+}
+
+/** كشف حساب دين: entries = [{date, label, amount (+دين / −دفعة)}] */
+export function debtStatementText({ store, name, balance, entries, currency = 'دج' }) {
+  const lines = entries.map((e) => `${e.amount > 0 ? '🔺' : '✅'} ${dateTime(e.date).split(' ')[0]} · ${e.label}: ${money(Math.abs(e.amount), currency)}`)
+  return [`السلام عليكم ${name} 👋`, `كشف حسابكم لدى *${store}*:`, ...lines, '──────────', `*الرصيد المستحق: ${money(balance, currency)}*`, 'شكرًا لتعاملكم 🙏'].join('\n')
+}

@@ -5,7 +5,7 @@ export const SUPPORT_WHATSAPP = import.meta.env.VITE_SUPPORT_WHATSAPP || '' // �
 export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || 'irisoran744@gmail.com').toLowerCase()
 
 // حدود النسخة المجانية بعد انتهاء التجربة (المفروض منها في قاعدة البيانات: المنتجات والزبائن والفروع والكاشير والفواتير اليومية)
-export const FREE_LIMITS = { products: 30, invoicesPerDay: 25, customers: 20, creditPerCustomer: 10000, branches: 1, cashiers: 1 }
+export const FREE_LIMITS = { products: 30, invoicesPerDay: 25, customers: 20, creditPerCustomer: 10000, branches: 1, cashiers: 1, ledgerEntries: 5 }
 
 export const TRIAL_DAYS = 7
 export const PLANS = [

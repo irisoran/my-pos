@@ -17,5 +17,6 @@ export function receiptFromSale(s, settings, branchName) {
     subtotal: Number(s.subtotal), discount: Number(s.discount_amount), pointsDiscount: Number(s.points_discount),
     tax: Number(s.tax_amount), total: Number(s.total), paid: Number(s.amount_paid), change: Number(s.change_due),
     method: s.payment_method, pointsEarned: s.points_earned, ticket: s.note || '',
+    raw: s,
   }
 }

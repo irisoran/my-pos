@@ -20,6 +20,9 @@ export function errMsg(e) {
   if (e?.code === '23503') return 'لا يمكن الحذف: مرتبط ببيانات أخرى'
   if (/pin_already_used/.test(m)) return 'رمز PIN مستخدم لموظف آخر'
   if (/invalid_pin_format/.test(m)) return 'PIN يجب أن يكون من 4 إلى 6 أرقام'
+  if (/invalid_quantity/.test(m)) return 'كمية الاسترداد غير صالحة'
+  if (/pin_conflicts_login/.test(m)) return 'رمز الاسترداد يجب أن يختلف عن رموز دخول الموظفين'
+  if (/invalid_amount/.test(m)) return 'أدخل مبلغًا صحيحًا'
   if (/not_refundable/.test(m)) return 'هذه الفاتورة لا يمكن استرجاعها'
   return m || 'حدث خطأ غير متوقع'
 }
