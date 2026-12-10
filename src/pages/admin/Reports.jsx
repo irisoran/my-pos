@@ -9,6 +9,7 @@ import { useCatalog } from '../../store/useCatalog'
 import { usePro } from '../../lib/plan'
 import InvoiceDetail from '../../components/InvoiceDetail'
 import { receiptFromSale } from '../../lib/receipts'
+import { buildReturnsSummary } from '../../lib/returnsSummary'
 import { Segmented, Stat, Loading, ErrorBox, Empty, Select, Badge, Th, Td } from '../../components/admin/ui'
 
 const GROUPS = [['day', 'اليوم'], ['branch', 'الفرع'], ['employee', 'الموظف'], ['payment', 'الدفع'], ['product', 'المنتج']]
@@ -88,6 +89,9 @@ function Summary({ lo, hi, branch, emp, group, setGroup, currency }) {
   }, [lo, hi, branch])
   const expenses = exp.data || 0
 
+  // الفواتير الفعلية والمرتجعات وتوزيع الدفع (من الخادم، بنفس فترة التقرير وفلاتره)
+  const sum = useLoad(async () => must(await supabase.rpc('report_sales_summary', { p_from: lo, p_to: hi, p_branch: branch || null, p_employee: emp || null })), [lo, hi, branch, emp])
+
   const isProduct = group === 'product'
   const max = Math.max(1, ...(data || []).map((r) => r.revenue))
 
@@ -100,11 +104,11 @@ function Summary({ lo, hi, branch, emp, group, setGroup, currency }) {
   return (
     <>
       <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-        <Stat label="الإيراد" value={money(kpi.revenue, currency)} />
+        <Stat label={isProduct ? 'الإيراد' : 'الإيراد الصافي'} value={money(kpi.revenue, currency)} />
         <Stat label="صافي الربح" value={money(kpi.profit, currency)} tone={kpi.profit >= 0 ? 'text-brand' : 'text-danger'} />
         {isProduct
           ? <Stat label="التكلفة" value={money(kpi.cost, currency)} />
-          : <Stat label="عدد الفواتير" value={num(kpi.orders)} />}
+          : <Stat label="عدد الفواتير الفعلية" value={num(kpi.orders)} />}
         {isProduct
           ? <Stat label="هامش الربح" value={`${kpi.revenue ? Math.round((kpi.profit / kpi.revenue) * 100) : 0}%`} />
           : <Stat label="متوسط الفاتورة" value={money(kpi.avg, currency)} />}
@@ -116,6 +120,8 @@ function Summary({ lo, hi, branch, emp, group, setGroup, currency }) {
           <Stat label="صافي الربح بعد المصاريف" value={money(kpi.profit - expenses, currency)} tone={kpi.profit - expenses >= 0 ? 'text-brand' : 'text-danger'} />
         </div>
       )}
+
+      {sum.data && <ReturnsPanel s={sum.data} currency={currency} showFormula={!isProduct} />}
 
       <Segmented className="mb-3" value={group} onChange={setGroup} options={GROUPS} />
       {loading && !data && <Loading />}
@@ -144,11 +150,65 @@ function Summary({ lo, hi, branch, emp, group, setGroup, currency }) {
             </table>
           </div>
           <p className="mt-2 text-xs text-ink-mute">
-            {isProduct ? 'تقرير المنتجات قبل خصم الفاتورة الإجمالي.' : 'الإيراد = إجمالي الفواتير المكتملة. الإيراد صافٍ بعد المرتجعات، وصافي الربح = الإيراد − الضريبة − تكلفة الأصناف، و«بعد المصاريف» يخصم مصاريف الفترة (لا تتأثر بفلتر الموظف).'}
+            {isProduct ? 'تقرير المنتجات قبل خصم الفاتورة الإجمالي.' : 'الفواتير المسترجعة كليًا مستثناة من الإيراد والعدد والمتوسط والربح، والاسترداد الجزئي يُخصم من إيراد فاتورته. صافي الربح = الإيراد − الضريبة − تكلفة الأصناف، و«بعد المصاريف» يخصم مصاريف الفترة (لا تتأثر بفلتر الموظف).'}
           </p>
         </>
       )}
     </>
+  )
+}
+
+/** إجمالي الفواتير، الفعلية، والمسترجعة (كليًا/جزئيًا) + توزيع طرق الدفع لكلٍّ منها على حدة */
+function ReturnsPanel({ s: raw, currency, showFormula }) {
+  const r = buildReturnsSummary(raw)
+  const T = r.totals
+
+  const Card = ({ label, count, value, tone = '' }) => (
+    <div className="rounded-2xl border border-line bg-white p-3">
+      <p className="text-xs font-medium text-ink-soft">{label}</p>
+      <p className={`mt-1 text-xl font-bold ${tone}`}>{num(count)} <span className="text-xs font-medium text-ink-soft">فاتورة</span></p>
+      <p className={`text-sm font-bold ${tone}`}>{money(value, currency)}</p>
+    </div>
+  )
+
+  // cols: [[عنوان, دالة القيمة, نوع: 'n' عدد | 'm' مبلغ]]
+  const Table = ({ title, tone, rows, cols, totals }) => (
+    <div className="overflow-hidden rounded-2xl border border-line bg-white">
+      <p className={`px-3 pt-2 text-sm font-bold ${tone}`}>{title}</p>
+      <table className="w-full text-sm">
+        <thead className="bg-paper"><tr><Th>طريقة الدفع</Th>{cols.map(([h]) => <Th key={h} end>{h}</Th>)}</tr></thead>
+        <tbody className="divide-y divide-line">
+          {rows.map((m) => (
+            <tr key={m.method}><Td bold>{PAY_LABELS[m.method] || m.method}</Td>{cols.map(([h, get, kind]) => <Td key={h} end>{kind === 'm' ? money(get(m), currency) : num(get(m))}</Td>)}</tr>
+          ))}
+          {rows.length === 0 && <tr><Td>—</Td>{cols.map(([h]) => <Td key={h} end>0</Td>)}</tr>}
+          <tr className="bg-paper"><Td bold>الإجمالي</Td>{cols.map(([h, , kind], i) => <Td key={h} end bold>{kind === 'm' ? money(totals[i], currency) : num(totals[i])}</Td>)}</tr>
+        </tbody>
+      </table>
+    </div>
+  )
+
+  return (
+    <section className="mb-3 space-y-3">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+        <Card label="إجمالي الفواتير (الكل)" count={r.invoicesTotal} value={r.gross} />
+        <Card label="فواتير فعلية" count={r.invoicesNet} value={r.net} tone="text-brand" />
+        <Card label="مسترجعة كليًا" count={r.invoicesRefunded} value={r.returnsFull} tone="text-danger" />
+        <Card label="استرداد جزئي" count={r.invoicesPartial} value={r.returnsPartial} tone="text-danger" />
+        <Card label="إجمالي المرتجعات" count={r.retCount} value={r.retTotal} tone="text-danger" />
+      </div>
+      {showFormula && <p className="text-center text-xs text-ink-soft">المبيعات {money(r.gross, currency)} − المرتجعات {money(r.retTotal, currency)} = الإيراد الصافي <b>{money(r.net, currency)}</b></p>}
+
+      <Table title="جميع الفواتير حسب الدفع (قبل المرتجعات)" tone="text-ink"
+        rows={r.methods.filter((m) => m.allCount > 0)} totals={[T.allCount, T.allValue]}
+        cols={[['الفواتير', (m) => m.allCount, 'n'], ['القيمة', (m) => m.allValue, 'm']]} />
+      <Table title="الفواتير الفعلية حسب الدفع (بعد خصم المرتجعات)" tone="text-brand-dark"
+        rows={r.methods.filter((m) => m.salesCount > 0)} totals={[T.salesCount, T.salesValue]}
+        cols={[['الفواتير', (m) => m.salesCount, 'n'], ['القيمة', (m) => m.salesValue, 'm']]} />
+      <Table title="الفواتير المسترجعة حسب الدفع" tone="text-danger"
+        rows={r.methods.filter((m) => m.fullCount + m.partialCount > 0)} totals={[T.fullCount, T.partialCount, T.fullValue + T.partialValue]}
+        cols={[['كليًا', (m) => m.fullCount, 'n'], ['جزئيًا', (m) => m.partialCount, 'n'], ['القيمة', (m) => m.fullValue + m.partialValue, 'm']]} />
+    </section>
   )
 }
 
